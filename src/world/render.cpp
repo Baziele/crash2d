@@ -86,6 +86,34 @@ void Render::renderWorld(const World &world) const
         }
     }
 
+    // Draw manifolds
+    for (const auto &manifold : world.manifolds)
+    {
+        for (const auto &contactPoint : manifold.contactPoints)
+        {
+            sf::CircleShape shape(3);
+            shape.setOrigin(3, 3); // Set origin to the center of the circle
+            shape.setPosition(contactPoint.x, contactPoint.y);
+            shape.setFillColor(sf::Color::Yellow);
+            window->window.draw(shape);
+        }
+    }
+
+    // Draw collision normal on reference body
+    for (const auto &manifold : world.manifolds)
+    {
+        const Polygon *refBody = manifold.referenceBody;
+        Vec2d normalEnd = refBody->center + manifold.normal * 50.0f; // Scale normal for visibility
+
+        sf::Vertex line[] =
+            {
+                sf::Vertex(sf::Vector2f(refBody->center.x, refBody->center.y), sf::Color::Green),
+                sf::Vertex(sf::Vector2f(normalEnd.x, normalEnd.y), sf::Color::Green)};
+
+        window->window.draw(line, 2, sf::Lines);
+        printf("Normal: (%f, %f)\n", manifold.normal.x, manifold.normal.y);
+    }
+
     // printf("body type: %d\n", Body::BodyType::CIRCLE);
     // if (body->TYPE == Body::BodyType::CIRCLE)
     // {

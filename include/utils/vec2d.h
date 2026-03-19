@@ -14,6 +14,8 @@ public:
 
     Vec2d operator*(float scalar) const;
 
+    float operator*(const Vec2d &other) const;
+
     float length() const;
 
     float distance(const Vec2d &other) const;

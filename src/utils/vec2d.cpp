@@ -19,6 +19,11 @@ Vec2d Vec2d::operator*(float scalar) const
     return Vec2d(x * scalar, y * scalar);
 }
 
+float Vec2d::operator*(const Vec2d &other) const
+{
+    return (x * other.x) + (y * other.y);
+}
+
 float Vec2d::length() const
 {
     return sqrt(x * x + y * y);

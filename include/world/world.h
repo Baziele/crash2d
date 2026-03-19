@@ -3,6 +3,7 @@
 #include "../../include/bodies/body.h"
 #include "../../include/bodies/circle.h"
 #include "../../include/bodies/polygon.h"
+#include "../../include/solver/collisionDetection.h"
 #include <vector>
 #include <memory>
 
@@ -10,7 +11,7 @@ class World
 {
 public:
     Vec2d gravity;
-
+    std::vector<Manifold> manifolds; // Store the manifolds for collision resolution
     // private:
     std::vector<std::unique_ptr<Body>> Bodies; // Using a vector to store circles
 public:

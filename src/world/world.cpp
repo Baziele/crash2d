@@ -41,6 +41,9 @@ void World::solveCollisions()
         }
     }
 
+    // clear previous manifolds
+    manifolds = {};
+
     // Check for collisions and set colliding state
     for (auto const &body : Bodies)
     {
@@ -53,11 +56,14 @@ void World::solveCollisions()
 
                 if (auto polygon2 = dynamic_cast<Polygon *>(otherBody.get()))
                 {
-                    if (checkCollision(*polygon1, *polygon2))
+                    MTV mtv = checkCollision(*polygon1, *polygon2);
+                    if (mtv.isColliding)
                     {
                         polygon1->setColliding(true);
                         polygon2->setColliding(true);
-                        printf("Collision detected between two polygons!\n");
+                        manifolds.push_back(generateManifold(mtv));
+
+                        printf("%ld \n", manifolds.size());
                     }
                 }
             }
