@@ -8,15 +8,24 @@ Circle::Circle() : radius(1)
     oldCenter = Vec2d(0, 0);
     orientation = 0;
     oldOrientation = 0;
-    mass = 1.0f;
+    Properties defaultProperties;
+    m_mass = defaultProperties.mass;
+    m_friction = defaultProperties.friction;
+    m_restitution = defaultProperties.restitution;
+    m_drag = defaultProperties.drag;
+    m_isStatic = defaultProperties.isStatic;
 }
-Circle::Circle(Vec2d center, float radius) : radius(radius)
+Circle::Circle(Vec2d center, float radius, const Properties &bodyProperties = Properties{}) : radius(radius)
 {
     this->center = center;
     oldCenter = center;
     orientation = 0;
     oldOrientation = 0;
-    mass = 1.0f;
+    m_mass = bodyProperties.mass;
+    m_friction = bodyProperties.friction;
+    m_restitution = bodyProperties.restitution;
+    m_drag = bodyProperties.drag;
+    m_isStatic = bodyProperties.isStatic;
 }
 // void Circle::update(float deltaTime)
 // {

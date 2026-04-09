@@ -24,49 +24,60 @@ inline MTV checkCollision(const Polygon &body1, const Polygon &body2)
     result.overlap = 1000000000;
     std::vector<Vec2d> axes1 = body1.getAxis();
     std::vector<Vec2d> axes2 = body2.getAxis();
-    for (int i = 0; i < axes1.size(); i++)
+
+    auto processAxis = [&](const Vec2d &rawAxis, const Polygon *refBody, const Polygon *incBody)
     {
-        Vec2d axis = axes1[i];
+        Vec2d axis = rawAxis.normalize();
         Projection p1 = body1.project(axis);
         Projection p2 = body2.project(axis);
+
         if (!p1.overlaps(p2))
         {
-            return MTV(false);
+            return false;
         }
-        else
+
+        float overlap = p1.getOverlap(p2);
+        if (overlap < result.overlap)
         {
-            float overlap = p1.getOverlap(p2);
-            if (overlap < result.overlap)
-            {
-                result.overlap = overlap;
-                result.axis = axis;
-                result.referenceBody = &body1;
-                result.incidentBody = &body2;
-            }
+            result.overlap = overlap;
+            result.axis = axis;
+            result.referenceBody = refBody;
+            result.incidentBody = incBody;
+        }
+        return true;
+    };
+
+    for (int i = 0; i < axes1.size(); i++)
+    {
+        if (!processAxis(axes1[i], &body1, &body2))
+        {
+            return MTV(false);
         }
     }
 
     for (int i = 0; i < axes2.size(); i++)
     {
-        Vec2d axis = axes2[i];
-        Projection p1 = body1.project(axis);
-        Projection p2 = body2.project(axis);
-        if (!p1.overlaps(p2))
+        if (!processAxis(axes2[i], &body2, &body1))
         {
+
             return MTV(false);
         }
-        else
+    }
+
+    // Ensure normal points from reference to incident.
+    if (result.referenceBody && result.incidentBody)
+    {
+        Vec2d diff = result.incidentBody->center - result.referenceBody->center;
+        if (result.axis * diff < 0)
         {
-            float overlap = p1.getOverlap(p2);
-            if (overlap < result.overlap)
-            {
-                result.overlap = overlap;
-                result.axis = axis;
-                result.referenceBody = &body2;
-                result.incidentBody = &body1;
-            }
+            // Do not swap reference and incident bodies or invert the axis.
+            // Swapping bodies disconnects the minimum penetration axis from its source polygon,
+            // which breaks reference face selection in the manifold generation step.
+            result.axis = result.axis * -1.0f;
+            // std::swap(result.referenceBody, result.incidentBody);
         }
     }
+
     result.isColliding = true;
     return result;
 }
@@ -85,6 +96,8 @@ inline std::vector<Vec2d> clipSegmentToLine(Vec2d p1, Vec2d p2, Vec2d linePoint,
     if (distance1 <= 0)
         clippedPoints.push_back(p1);
 
+    if (distance2 <= 0)
+        clippedPoints.push_back(p2);
     // If the points are on opposite sides, calculate the intersection point
     if (distance1 * distance2 < 0)
     {
@@ -92,8 +105,6 @@ inline std::vector<Vec2d> clipSegmentToLine(Vec2d p1, Vec2d p2, Vec2d linePoint,
         Vec2d intersection = p1 + (p2 - p1) * t;
         clippedPoints.push_back(intersection);
     }
-    if (distance2 <= 0)
-        clippedPoints.push_back(p2);
     return clippedPoints;
 }
 
@@ -132,12 +143,26 @@ class Manifold
 {
 public:
     Vec2d normal;
-    // float penetration;
     std::vector<Vec2d> contactPoints;
-    const Polygon *referenceBody;
-    const Polygon *incidentBody;
-    Manifold(Vec2d normal, std::vector<Vec2d> contactPoints, const Polygon *referenceBody, const Polygon *incidentBody)
-        : normal(normal), contactPoints(contactPoints), referenceBody(referenceBody), incidentBody(incidentBody) {}
+    const Body *referenceBody;
+    const Body *incidentBody;
+    float penetration;
+    Vec2d referenceEdgeA;
+    Vec2d referenceEdgeB;
+    Vec2d incidentEdgeA;
+    Vec2d incidentEdgeB;
+
+    Manifold(Vec2d normal,
+             std::vector<Vec2d> contactPoints,
+             const Body *referenceBody,
+             const Body *incidentBody,
+             float penetration = 0.0f,
+             Vec2d referenceEdgeA = Vec2d(0, 0),
+             Vec2d referenceEdgeB = Vec2d(0, 0),
+             Vec2d incidentEdgeA = Vec2d(0, 0),
+             Vec2d incidentEdgeB = Vec2d(0, 0))
+        : normal(normal), contactPoints(contactPoints), referenceBody(referenceBody), incidentBody(incidentBody), penetration(penetration),
+          referenceEdgeA(referenceEdgeA), referenceEdgeB(referenceEdgeB), incidentEdgeA(incidentEdgeA), incidentEdgeB(incidentEdgeB) {}
 };
 
 inline Manifold generateManifold(const MTV &mtv)
@@ -199,9 +224,88 @@ inline Manifold generateManifold(const MTV &mtv)
     if (clip2.size() < 2)
         return Manifold(Vec2d(0, 0), {}, refBody, incBody); // No contact points, return empty manifold
 
-    // Vec2d invRefNormal = Vec2d(-refNormal.x, -refNormal.y);
-    std::vector<Vec2d> finalContacts = clipSegmentToLine(clip2[0], clip2[1], ref1, refNormal);
+    // clipSegmentToLine keeps points where distance <= 0.
+    // Since refNormal points outward from the reference face, penetrating points
+    // are logically \"behind\" the face, naturally resulting in a negative distance.
+    std::vector<Vec2d> lastContacts = clipSegmentToLine(clip2[0], clip2[1], ref1, refNormal.perpendicular() * -1.0f);
 
-    printf("axis: (%f, %f), overlap: %f\n", refNormal.x, refNormal.y, mtv.overlap);
-    return Manifold(refNormal, finalContacts, refBody, incBody);
+    // Keep points that are behind the reference face (penetrating)
+    std::vector<Vec2d> finalContacts;
+    for (const Vec2d &pt : lastContacts)
+    {
+        float distance = (pt - ref2) * refNormal;
+        if (distance <= 0.02f) // Allow a small slop for numerical stability
+            finalContacts.push_back(pt);
+    }
+
+    // printf("axis: (%f, %f), overlap: %f\n", refNormal.x, refNormal.y, mtv.overlap);
+    return Manifold(refNormal, finalContacts, refBody, incBody, mtv.overlap, ref1, ref2, inc1, inc2);
+}
+
+inline float crossProduct2DVectors(const Vec2d &a, const Vec2d &b)
+{
+    return a.x * b.y - a.y * b.x;
+}
+
+inline Vec2d crossProduct2D(float scalar, const Vec2d &v)
+{
+    return Vec2d(-scalar * v.y, scalar * v.x);
+}
+
+inline void resolveCollision(Body &bodyA, Body &bodyB, const Vec2d &contactPoint, const Vec2d &normal, float restitution = 0.2f)
+{
+    // 1. Radii from centers to contact point
+    Vec2d rA = contactPoint - bodyA.center;
+    Vec2d rB = contactPoint - bodyB.center;
+
+    // 2. Velocities at contact
+    Vec2d velA = bodyA.center - bodyA.oldCenter;
+    Vec2d velB = bodyB.center - bodyB.oldCenter;
+    float angA = bodyA.getAngularVelocity();
+    float angB = bodyB.getAngularVelocity();
+
+    Vec2d velAtA = velA + crossProduct2D(angA, rA);
+    Vec2d velAtB = velB + crossProduct2D(angB, rB);
+    Vec2d relativeVelocity = velAtB - velAtA;
+    if (relativeVelocity.length() < 0.1)
+        restitution = 0.0f; // Prevent small bounces at low velocity
+
+    float velocityAlongNormal = relativeVelocity * normal;
+    if (velocityAlongNormal > 0)
+        return; // Separating or resting
+
+    if (bodyA.isStatic() && bodyB.isStatic())
+        return;
+
+    float invMassA = bodyA.getInverseMass();
+    float invMassB = bodyB.getInverseMass();
+    float invInertiaA = (1.0f / bodyA.getMomentOfInertia()) * 1; // Simple approximation
+    float invInertiaB = (1.0f / bodyB.getMomentOfInertia()) * 1; // Simple approximation
+    printf("invMassA: %f, invMassB: %f, invInertiaA: %f, invInertiaB: %f\n", invMassA, invMassB, invInertiaA, invInertiaB);
+    float rACrossN = crossProduct2DVectors(rA, normal);
+    float rBCrossN = crossProduct2DVectors(rB, normal);
+
+    float denominator = invMassA + invMassB + (rACrossN * rACrossN) * invInertiaA + (rBCrossN * rBCrossN) * invInertiaB;
+    if (denominator <= 0.0f)
+        return;
+
+    float j = -(1.0f + restitution) * velocityAlongNormal;
+    j /= denominator;
+    printf("j: %f\n", j);
+
+    Vec2d impulse = normal * j;
+
+    if (invMassA > 0.0f)
+    {
+        bodyA.setVelocity(velA - impulse * invMassA);
+        bodyA.setAngularVelocity(angA - rACrossN * j * invInertiaA);
+        // printf("angA: %f, rACrossN: %f, j: %f, invInertiaA: %f\n", angA, rACrossN, j, invInertiaA);
+    }
+
+    if (invMassB > 0.0f)
+    {
+        bodyB.setVelocity(velB + impulse * invMassB);
+        bodyB.setAngularVelocity(angB + rBCrossN * j * invInertiaB);
+        // print angb rbcrossn j invInertiaB
+    }
 }

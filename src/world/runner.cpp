@@ -6,6 +6,7 @@
 
 void Runner(World &world, Render &render)
 {
+
     const float targetFPS = 60.0;
     const float timeStep = 1.0 / targetFPS;
     auto clock = std::chrono::high_resolution_clock::now();
@@ -13,6 +14,7 @@ void Runner(World &world, Render &render)
 
     while (render.isWindowOpen())
     {
+
         auto newTime = std::chrono::high_resolution_clock::now();
         // Calculate how long the previous frame actually took (Delta Time)
         std::chrono::duration<float> frameTime = newTime - clock;
@@ -21,10 +23,9 @@ void Runner(World &world, Render &render)
         accumulator += frameTime.count();
         while (accumulator >= timeStep)
         {
-            world.update(timeStep); // Move physics forward by exactly 1/60th
+            world.update(timeStep); // Move physics forward by exactly 1/60th, with collision resolution inside
             accumulator -= timeStep;
         }
-        world.solveCollisions(); // Check for and resolve collisions
         render.renderWorld(world);
     }
 }

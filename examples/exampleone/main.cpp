@@ -4,33 +4,87 @@
 #include "../../include/world/render.h"
 #include "../../include/world/runner.h"
 #include "../../include/bodies/polygon.h"
+#include <random>
+#include <ctime>
+
+const int WINDOW_WIDTH = 1500;
+const int WINDOW_HEIGHT = 1500;
 
 int main()
 {
+    std::random_device rd;
+    std::mt19937 gen(rd());
+    std::uniform_int_distribution<> distrib(1, 100);
     // Create a world with gravity
-    World world(Vec2d(0, 9.81));
+    World world(Vec2d(0, 980));
+
+    // Create rectangular walls around the window edges
+    // Bottom wall
+    Polygon bottomWall(Vec2d(500, 1010), std::vector<Vec2d>{Vec2d(-500, -10), Vec2d(500, -10), Vec2d(500, 10), Vec2d(-500, 10)}, {.isStatic = true});
+    bottomWall.setMass(1000000.0f); // Very high mass to make it static
+    world.addBody(bottomWall);
+
+    // Top wall
+    Polygon topWall(Vec2d(500, -10), std::vector<Vec2d>{Vec2d(-500, -10), Vec2d(500, -10), Vec2d(500, 10), Vec2d(-500, 10)}, {.isStatic = true});
+    topWall.setMass(100000000.0f);
+    world.addBody(topWall);
+
+    // Left wall
+    Polygon leftWall(Vec2d(-10, 500), std::vector<Vec2d>{Vec2d(-10, -500), Vec2d(10, -500), Vec2d(10, 500), Vec2d(-10, 500)}, {.isStatic = true});
+    leftWall.setMass(1000000.0f);
+    world.addBody(leftWall);
+
+    // Right wall
+    Polygon rightWall(Vec2d(1010, 500), std::vector<Vec2d>{Vec2d(-10, -500), Vec2d(10, -500), Vec2d(10, 500), Vec2d(-10, 500)}, {.isStatic = true});
+    rightWall.setMass(1000000.0f);
+    world.addBody(rightWall);
 
     // Create a circle body and add it to the world
-    Circle circle(Vec2d(100, 100), 20);
-    circle.setVelocity(Vec2d(3, 1)); // Set initial velocity
-    circle.setAngularVelocity(1);    // Set initial angular velocity
-    world.addBody(circle);
+    // Circle circle(Vec2d(100, 100), 20, {.mass = 1.0f});
+    // circle.setVelocity(Vec2d(3, 1)); // Set initial velocity
+    // circle.setAngularVelocity(1);    // Set initial angular velocity
+    // world.addBody(circle);
 
-    Polygon pentagon(Vec2d(300, 100), 3, 100);
-    pentagon.setMass(50.0f);
-    pentagon.setVelocity(Vec2d(0.1, 0.1)); // Set initial velocity
-    pentagon.setAngularVelocity(0.1);      // Set initial angular velocity
-    pentagon.applyForce(Vec2d(5, -3));     // Apply a force to the pentagon
-    world.addBody(pentagon);
+    // Polygon pentagon(Vec2d(300, 100), 4, 100, {.mass = 1.0f});
+    // // pentagon.setMass(50.0f);
+    // pentagon.setVelocity(Vec2d(0.0, 0.0)); // Set initial velocity
+    // // pentagon.setAngularVelocity(0.05);     // Set initial angular velocity
+    // // pentagon.applyForce(Vec2d(5, -3)); // Apply a force to the pentagon
+    // world.addBody(pentagon);
 
-    Polygon polygon1(Vec2d(500, 100), 4, 50);
-    polygon1.setMass(50.0f);
-    polygon1.setVelocity(Vec2d(-0.1, 0.1)); // Set initial velocity
-    polygon1.setAngularVelocity(0.1);       // Set initial angular velocity
-    world.addBody(polygon1);
+    // Polygon polygon1(Vec2d(500, 100), 4, 150, {.mass = 1.0f});
+    // // polygon1.setMass(50.0f);
+    // // polygon1.setVelocity(Vec2d(-10, 15)); // Set initial velocity
+    // // polygon1.setAngularVelocity(0.05);    // Set initial angular velocity
+    // world.addBody(polygon1);
+
+    Polygon square1(Vec2d(500, 1000 - 200), 4, 100, {.mass = 1.0f});
+    square1.rotate(45);
+    Polygon square2(Vec2d(500, 1000 - 400), 4, 80, {.mass = 1.0f});
+    square2.rotate(45);
+    Polygon square3(Vec2d(500, 1000 - 600), 4, 60, {.mass = 1.0f});
+    square3.rotate(45);
+
+    world.addBody(square1);
+    world.addBody(square2);
+    world.addBody(square3);
+
+    //    Create 100 mini cubes with random velocities
+    // for (int i = 0; i < 10; ++i)
+    // {
+    //     float randomX = distrib(gen);         // Random X between 50 and 1050
+    //     float randomY = distrib(gen);         // Random Y between 50 and 1050
+    //     float randomVelX = distrib(gen) / 10; // Random velocity X beween 1 and 1
+    //     float randomVelY = distrib(gen) / 10; // Random velocity Y beween 1 and 1
+
+    //     Polygon cube(Vec2d(randomX, randomY), 4, 20, {.mass = 1.0f});
+    //     cube.setVelocity(Vec2d(randomVelX, randomVelY));
+    //     cube.rotate(45);
+    //     world.addBody(cube);
+    // }
 
     // Create a render window
-    Render render(1000, 1000);
+    Render render(WINDOW_WIDTH, WINDOW_HEIGHT);
 
     // Run the simulation
     Runner(world, render);

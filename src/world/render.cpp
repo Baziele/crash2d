@@ -3,6 +3,7 @@
 #include "../../include/bodies/body.h"
 #include "../../include/bodies/circle.h"
 #include "../../include/bodies/polygon.h"
+#include <cmath>
 #include <stdio.h>
 // #include "../../include/world/world.h"
 
@@ -27,14 +28,103 @@ Render::~Render() = default;
 
 void Render::renderWorld(const World &world) const
 {
+    static Body *draggedBody = nullptr;
+    static sf::Vector2f dragOffset;
     // Process events
     sf::Event event;
     while (window->window.pollEvent(event))
     {
         if (event.type == sf::Event::Closed)
+        {
             window->window.close();
-    }
+        }
+        else if (event.type == sf::Event::MouseButtonPressed && event.mouseButton.button == sf::Mouse::Left)
+        {
+            sf::Vector2i mousePos = sf::Mouse::getPosition(window->window);
+            for (auto const &body : world.Bodies)
+            {
+                if (auto circle = dynamic_cast<Circle const *>(body.get()))
+                {
+                    float dx = mousePos.x - circle->center.x;
+                    float dy = mousePos.y - circle->center.y;
+                    if (dx * dx + dy * dy <= circle->radius * circle->radius)
+                    {
+                        draggedBody = body.get();
+                        dragOffset = sf::Vector2f(dx, dy);
+                        break;
+                    }
+                }
+                else if (auto polygon = dynamic_cast<Polygon const *>(body.get()))
+                {
+                    float dx = mousePos.x - polygon->center.x;
+                    float dy = mousePos.y - polygon->center.y;
+                    float max_rad_sq = 0;
+                    for (auto const &v : polygon->vertices)
+                    {
+                        float r2 = v.x * v.x + v.y * v.y;
+                        if (r2 > max_rad_sq)
+                            max_rad_sq = r2;
+                    }
+                    if (dx * dx + dy * dy <= max_rad_sq)
+                    {
+                        draggedBody = body.get();
+                        dragOffset = sf::Vector2f(dx, dy);
+                        break;
+                    }
+                }
+            }
+        }
+        else if (event.type == sf::Event::MouseButtonReleased && event.mouseButton.button == sf::Mouse::Left)
+        {
+            draggedBody = nullptr;
+        }
+        else if (event.type == sf::Event::MouseMoved)
+        {
+            if (draggedBody)
+            {
+                draggedBody->center.x = event.mouseMove.x - dragOffset.x;
+                draggedBody->center.y = event.mouseMove.y - dragOffset.y;
+                draggedBody->oldCenter.x = draggedBody->center.x; // prevent physics velocity building up
+                draggedBody->oldCenter.y = draggedBody->center.y;
+            }
+        }
+        else if (event.type == sf::Event::MouseWheelScrolled)
+        {
+            sf::Vector2i mousePos = sf::Mouse::getPosition(window->window);
+            for (auto const &body : world.Bodies)
+            {
+                bool hovered = false;
+                if (auto circle = dynamic_cast<Circle const *>(body.get()))
+                {
+                    float dx = mousePos.x - circle->center.x;
+                    float dy = mousePos.y - circle->center.y;
+                    if (dx * dx + dy * dy <= circle->radius * circle->radius)
+                        hovered = true;
+                }
+                else if (auto polygon = dynamic_cast<Polygon const *>(body.get()))
+                {
+                    float dx = mousePos.x - polygon->center.x;
+                    float dy = mousePos.y - polygon->center.y;
+                    float max_rad_sq = 0;
+                    for (auto const &v : polygon->vertices)
+                    {
+                        float r2 = v.x * v.x + v.y * v.y;
+                        if (r2 > max_rad_sq)
+                            max_rad_sq = r2;
+                    }
+                    if (dx * dx + dy * dy <= max_rad_sq)
+                        hovered = true;
+                }
 
+                if (hovered)
+                {
+                    body->orientation += event.mouseWheelScroll.delta * 10.0f; // rotate by 10 deg per notch
+                    body->oldOrientation = body->orientation;
+                    break;
+                }
+            }
+        }
+    };
     // Clear screen
     window->window.clear();
 
@@ -89,29 +179,71 @@ void Render::renderWorld(const World &world) const
     // Draw manifolds
     for (const auto &manifold : world.manifolds)
     {
+        // Contact points
         for (const auto &contactPoint : manifold.contactPoints)
         {
             sf::CircleShape shape(3);
-            shape.setOrigin(3, 3); // Set origin to the center of the circle
+            shape.setOrigin(3, 3);
             shape.setPosition(contactPoint.x, contactPoint.y);
             shape.setFillColor(sf::Color::Yellow);
             window->window.draw(shape);
         }
-    }
 
-    // Draw collision normal on reference body
-    for (const auto &manifold : world.manifolds)
-    {
-        const Polygon *refBody = manifold.referenceBody;
-        Vec2d normalEnd = refBody->center + manifold.normal * 50.0f; // Scale normal for visibility
+        if (manifold.referenceBody && manifold.incidentBody)
+        {
 
-        sf::Vertex line[] =
+            if (std::isnan(manifold.normal.x) || std::isnan(manifold.normal.y) || manifold.normal.length() < 1e-5f)
             {
-                sf::Vertex(sf::Vector2f(refBody->center.x, refBody->center.y), sf::Color::Green),
-                sf::Vertex(sf::Vector2f(normalEnd.x, normalEnd.y), sf::Color::Green)};
 
-        window->window.draw(line, 2, sf::Lines);
-        printf("Normal: (%f, %f)\n", manifold.normal.x, manifold.normal.y);
+                continue;
+            }
+
+            // Reference edge (green)
+            sf::Vertex refEdge[] = {
+                sf::Vertex(sf::Vector2f(manifold.referenceEdgeA.x, manifold.referenceEdgeA.y), sf::Color::Green),
+                sf::Vertex(sf::Vector2f(manifold.referenceEdgeB.x, manifold.referenceEdgeB.y), sf::Color::Green)};
+            window->window.draw(refEdge, 2, sf::Lines);
+
+            // Incident edge (cyan)
+            sf::Vertex incEdge[] = {
+                sf::Vertex(sf::Vector2f(manifold.incidentEdgeA.x, manifold.incidentEdgeA.y), sf::Color::Cyan),
+                sf::Vertex(sf::Vector2f(manifold.incidentEdgeB.x, manifold.incidentEdgeB.y), sf::Color::Cyan)};
+            window->window.draw(incEdge, 2, sf::Lines);
+
+            // Separation axis (red) from midpoint of reference edge
+            Vec2d refMid = (manifold.referenceEdgeA + manifold.referenceEdgeB) * 0.5f;
+            Vec2d axis = manifold.normal.normalize();
+            Vec2d axisEnd = refMid + axis * 100.0f;
+
+            sf::Vertex axisLine[] = {
+                sf::Vertex(sf::Vector2f(refMid.x, refMid.y), sf::Color::Red),
+                sf::Vertex(sf::Vector2f(axisEnd.x, axisEnd.y), sf::Color::Red)};
+            window->window.draw(axisLine, 2, sf::Lines);
+
+            // Projections to axis for each endpoint of reference/incident edges
+            auto drawProjection = [&](const Vec2d &pt, sf::Color color)
+            {
+                float proj = (pt.x * axis.x + pt.y * axis.y);
+                Vec2d projPt = axis * proj;
+
+                sf::CircleShape projDot(3);
+                projDot.setOrigin(3, 3);
+                projDot.setPosition(projPt.x, projPt.y);
+                projDot.setFillColor(color);
+                window->window.draw(projDot);
+
+                // Draw connecting line from original point to projection on axis
+                sf::Vertex line[] = {
+                    sf::Vertex(sf::Vector2f(pt.x, pt.y), color),
+                    sf::Vertex(sf::Vector2f(projPt.x, projPt.y), color)};
+                window->window.draw(line, 2, sf::Lines);
+            };
+
+            // drawProjection(manifold.referenceEdgeA, sf::Color::Green);
+            // drawProjection(manifold.referenceEdgeB, sf::Color::Green);
+            // drawProjection(manifold.incidentEdgeA, sf::Color::Cyan);
+            // drawProjection(manifold.incidentEdgeB, sf::Color::Cyan);
+        }
     }
 
     // printf("body type: %d\n", Body::BodyType::CIRCLE);

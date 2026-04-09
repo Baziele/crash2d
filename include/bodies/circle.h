@@ -14,7 +14,7 @@ public:
     // float oldOrientation;
 
     Circle();
-    Circle(Vec2d center, float radius);
+    Circle(Vec2d center, float radius, const Properties &bodyProperties);
     // void update(float deltaTime);
     // void setVelocity(Vec2d velocity);
     // void setAngularVelocity(float angularVelocity);

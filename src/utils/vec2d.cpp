@@ -21,7 +21,7 @@ Vec2d Vec2d::operator*(float scalar) const
 
 float Vec2d::operator*(const Vec2d &other) const
 {
-    return (x * other.x) + (y * other.y);
+    return x * other.x + y * other.y;
 }
 
 float Vec2d::length() const
