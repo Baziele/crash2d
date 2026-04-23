@@ -33,7 +33,7 @@ $(BUILD_DIR)/%.o: $(SRC_DIR)/%.cpp | $(LIB_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(LIBRARY): $(OBJECTS) | $(LIB_DIR)
-	$(AR) $(ARFLAGS) $@ $(OBJECTS) $(SFML_STATIC)
+	$(AR) $(ARFLAGS) $@ $(OBJECTS)
 
 clean:
 	rm -rf $(BUILD_DIR)

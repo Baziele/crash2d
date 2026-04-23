@@ -8,18 +8,26 @@ struct Properties
 {
     float mass = 1.0f;
     float friction = 0.5f;
-    float restitution = 0.0f; // Bounciness
+    float restitution = 0.0f;
     float drag = 0.01f;
     bool isStatic = false;
 };
 
+// Base rigid body. Position is integrated with Verlet (center / oldCenter) and
+// so is orientation (orientationRad / oldOrientationRad). Storing both sides of
+// Verlet state in SI-consistent units means the physics math never has to
+// multiply by pi/180 in the hot path.
 class Body
 {
 public:
     Vec2d center;
     Vec2d oldCenter;
-    float orientation; // Angle in degrees
-    float oldOrientation;
+
+    // Internal orientation is ALWAYS in radians. Degree values exist only as
+    // a convenience at the rendering / user-facing boundary.
+    float orientationRad;
+    float oldOrientationRad;
+
     enum BodyType
     {
         NONE,
@@ -42,32 +50,62 @@ public:
     virtual ~Body() = default;
 
     void update(float deltaTime, Vec2d gravity);
+
+    // Linear velocity (Verlet: pixels per step).
     Vec2d getVelocity() const;
-    float getAngularVelocity() const;
     void setVelocity(Vec2d velocity);
-    void setAngularVelocity(float angularVelocity);
+
+    // Angular velocity (Verlet: units per step). The unit is encoded in the
+    // method name - pick the variant that matches the caller's world.
+    float getAngularVelocityRad() const;
+    float getAngularVelocityDeg() const;
+    void setAngularVelocityRad(float angularVelocityRad);
+    void setAngularVelocityDeg(float angularVelocityDeg);
+
+    // Legacy unit-less aliases kept for source compatibility with older
+    // callers. Degrees are assumed - prefer the *Rad / *Deg variants above
+    // for new code so the unit is unambiguous at the call site.
+    float getAngularVelocity() const { return getAngularVelocityDeg(); }
+    void setAngularVelocity(float angularVelocityDeg) { setAngularVelocityDeg(angularVelocityDeg); }
+
+    // Read / write orientation with explicit units. The setters also shift
+    // oldOrientationRad so angular velocity is preserved across the change.
+    float getOrientationRad() const { return orientationRad; }
+    float getOrientationDeg() const;
+    void setOrientationRad(float orientationRad);
+    void setOrientationDeg(float orientationDeg);
+
+    // Legacy unit-less alias (assumes degrees). Prefer setOrientationDeg /
+    // setOrientationRad for new code.
+    void setOrientation(float orientationDeg) { setOrientationDeg(orientationDeg); }
+
     void applyForce(Vec2d force);
     void applyForce(Vec2d force, Vec2d point);
     void applyTorque(float torque);
+
     void setMass(float mass);
-    void setColliding(bool colliding) { this->colliding = colliding; }
     float getMass() const { return m_mass; }
     float getInverseMass() const { return (m_isStatic || m_mass <= 0.0f) ? 0.0f : 1.0f / m_mass; }
+
+    void setColliding(bool colliding) { this->colliding = colliding; }
+
     float getFriction() const { return m_friction; }
     float getRestitution() const { return m_restitution; }
     float getDrag() const { return m_drag; }
     bool isStatic() const { return m_isStatic; }
+
     void setProperties(const Properties &properties);
     void setFriction(float friction) { this->m_friction = friction; }
     void setRestitution(float restitution) { this->m_restitution = restitution; }
     void setDrag(float drag) { this->m_drag = drag; }
     void setStatic(bool isStatic) { m_isStatic = isStatic; }
-    // Obeject looses its angular velocity when orientation is set directly, so we also update oldOrientation to prevent sudden jumps in angular velocity.
-    void setOrientation(float orientation)
-    {
-        this->orientation = orientation;
-        this->oldOrientation = orientation;
-    }
-    void rotate(float angle);
-    virtual float getMomentOfInertia() const { return 0.0f; };
+
+    // Additive rotation that preserves current angular velocity.
+    void rotateRad(float angleRad);
+    void rotateDeg(float angleDeg);
+    // Convenience alias kept for backwards-compatible call sites; the param
+    // name documents the unit.
+    void rotate(float angleDeg) { rotateDeg(angleDeg); }
+
+    virtual float getMomentOfInertia() const { return 0.0f; }
 };

@@ -1,26 +1,35 @@
 #include "../../include/utils/vec2d.h"
 #include "../../include/bodies/body.h"
-#include <stdio.h>
 #include <cmath>
 
-Body::Body() : center(0, 0), oldCenter(0, 0), orientation(0), oldOrientation(0) {}
+namespace
+{
+constexpr float kDegToRad = static_cast<float>(M_PI) / 180.0f;
+constexpr float kRadToDeg = 180.0f / static_cast<float>(M_PI);
+}
+
+Body::Body()
+    : center(0, 0), oldCenter(0, 0), orientationRad(0), oldOrientationRad(0) {}
 
 void Body::update(float deltaTime, Vec2d gravity)
 {
     if (m_isStatic)
         return;
 
-    // Linear Velovity
-    deltaTime = deltaTime;
+    // Position Verlet: x_{n+1} = x_n + (x_n - x_{n-1}) + a * dt^2.
     Vec2d velocity = center - oldCenter;
-    oldCenter = center;                                           // Store the current position as oldCenter for the next update
-    center = center + velocity + gravity * deltaTime * deltaTime; // Adding gravity effect
-    // printf(" with velocity (%.2f, %.2f)\n", velocity.x, velocity.y);
+    oldCenter = center;
+    center = center + velocity + gravity * (deltaTime * deltaTime);
 
-    // Angular velocity
-    float angluarAcceleration = orientation - oldOrientation;
-    oldOrientation = orientation;
-    orientation = orientation + angluarAcceleration;
+    // Angular Verlet (torque-free integrator; torques are applied as impulses).
+    float angularVelocity = orientationRad - oldOrientationRad;
+    oldOrientationRad = orientationRad;
+    orientationRad = orientationRad + angularVelocity;
+}
+
+Vec2d Body::getVelocity() const
+{
+    return center - oldCenter;
 }
 
 void Body::setVelocity(Vec2d velocity)
@@ -30,20 +39,51 @@ void Body::setVelocity(Vec2d velocity)
     oldCenter = center - velocity;
 }
 
-void Body::setAngularVelocity(float angularVelocity)
+float Body::getAngularVelocityRad() const
+{
+    return orientationRad - oldOrientationRad;
+}
+
+float Body::getAngularVelocityDeg() const
+{
+    return getAngularVelocityRad() * kRadToDeg;
+}
+
+void Body::setAngularVelocityRad(float angularVelocityRad)
 {
     if (m_isStatic)
         return;
-    oldOrientation = orientation - angularVelocity;
+    oldOrientationRad = orientationRad - angularVelocityRad;
+}
+
+void Body::setAngularVelocityDeg(float angularVelocityDeg)
+{
+    setAngularVelocityRad(angularVelocityDeg * kDegToRad);
+}
+
+float Body::getOrientationDeg() const
+{
+    return orientationRad * kRadToDeg;
+}
+
+void Body::setOrientationRad(float orientationRad)
+{
+    this->orientationRad = orientationRad;
+    this->oldOrientationRad = orientationRad;
+}
+
+void Body::setOrientationDeg(float orientationDeg)
+{
+    setOrientationRad(orientationDeg * kDegToRad);
 }
 
 void Body::applyForce(Vec2d force)
 {
-    if (m_isStatic)
+    if (m_isStatic || m_mass <= 0.0f)
         return;
 
     Vec2d acceleration = force * (1.0f / m_mass);
-    setVelocity((center - oldCenter) + acceleration);
+    setVelocity(getVelocity() + acceleration);
 }
 
 void Body::applyForce(Vec2d force, Vec2d point)
@@ -52,8 +92,8 @@ void Body::applyForce(Vec2d force, Vec2d point)
         return;
 
     applyForce(force);
-    Vec2d r = point - center;                     // Lever arm
-    float torque = r.x * force.y - r.y * force.x; // 2D cross product
+    Vec2d leverArm = point - center;
+    float torque = leverArm.x * force.y - leverArm.y * force.x;
     applyTorque(torque);
 }
 
@@ -62,14 +102,17 @@ void Body::applyTorque(float torque)
     if (m_isStatic)
         return;
 
-    // For simplicity, we assume a moment of inertia of 1.0f
-    float angularAcceleration = torque / this->getMomentOfInertia();
-    setAngularVelocity((orientation - oldOrientation) + angularAcceleration);
+    float momentOfInertia = getMomentOfInertia();
+    if (momentOfInertia <= 0.0f)
+        return;
+
+    float angularAcceleration = torque / momentOfInertia;
+    setAngularVelocityRad(getAngularVelocityRad() + angularAcceleration);
 }
 
 void Body::setMass(float mass)
 {
-    this->m_mass = mass;
+    m_mass = mass;
 }
 
 void Body::setProperties(const Properties &properties)
@@ -81,19 +124,14 @@ void Body::setProperties(const Properties &properties)
     setStatic(properties.isStatic);
 }
 
-float Body::getAngularVelocity() const
+void Body::rotateRad(float angleRad)
 {
-    return orientation - oldOrientation; // Only z-axis rotation in 2D
+    float angularVelocity = getAngularVelocityRad();
+    setOrientationRad(orientationRad + angleRad);
+    setAngularVelocityRad(angularVelocity);
 }
 
-Vec2d Body::getVelocity() const
+void Body::rotateDeg(float angleDeg)
 {
-    return center - oldCenter;
-}
-
-void Body::rotate(float angle)
-{
-    float angularVelocity = getAngularVelocity();
-    setOrientation(orientation + angle);
-    setAngularVelocity(angularVelocity); // Preserve angular velocity after rotation
+    rotateRad(angleDeg * kDegToRad);
 }

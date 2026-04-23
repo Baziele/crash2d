@@ -1,31 +1,31 @@
 #include "../../include/world/world.h"
 #include "../../include/world/render.h"
-#include <stdio.h>
+
 #include <chrono>
-#include <thread>
 
 void Runner(World &world, Render &render)
 {
+    constexpr float targetFPS = 60.0f;
+    constexpr float timeStep = 1.0f / targetFPS;
 
-    const float targetFPS = 60.0;
-    const float timeStep = 1.0 / targetFPS;
-    auto clock = std::chrono::high_resolution_clock::now();
-    float accumulator = 0.0;
+    auto previousTime = std::chrono::high_resolution_clock::now();
+    float accumulator = 0.0f;
 
     while (render.isWindowOpen())
     {
+        auto now = std::chrono::high_resolution_clock::now();
+        std::chrono::duration<float> frameTime = now - previousTime;
+        previousTime = now;
 
-        auto newTime = std::chrono::high_resolution_clock::now();
-        // Calculate how long the previous frame actually took (Delta Time)
-        std::chrono::duration<float> frameTime = newTime - clock;
-        clock = newTime;
-
+        // Fixed-timestep integration: consume real elapsed time in
+        // whole-step chunks so physics stays deterministic.
         accumulator += frameTime.count();
         while (accumulator >= timeStep)
         {
-            world.update(timeStep); // Move physics forward by exactly 1/60th, with collision resolution inside
+            world.update(timeStep);
             accumulator -= timeStep;
         }
+
         render.renderWorld(world);
     }
 }

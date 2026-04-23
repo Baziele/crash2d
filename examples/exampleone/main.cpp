@@ -40,23 +40,23 @@ int main()
     world.addBody(rightWall);
 
     // Create a circle body and add it to the world
-    // Circle circle(Vec2d(100, 100), 20, {.mass = 1.0f});
-    // circle.setVelocity(Vec2d(3, 1)); // Set initial velocity
-    // circle.setAngularVelocity(1);    // Set initial angular velocity
-    // world.addBody(circle);
+     Circle circle(Vec2d(100, 100), 20, {.mass = 1.0f});
+     circle.setVelocity(Vec2d(3, 1)); // Set initial velocity
+     circle.setAngularVelocity(1);    // Set initial angular velocity
+     world.addBody(circle);
 
-    // Polygon pentagon(Vec2d(300, 100), 4, 100, {.mass = 1.0f});
-    // // pentagon.setMass(50.0f);
-    // pentagon.setVelocity(Vec2d(0.0, 0.0)); // Set initial velocity
-    // // pentagon.setAngularVelocity(0.05);     // Set initial angular velocity
-    // // pentagon.applyForce(Vec2d(5, -3)); // Apply a force to the pentagon
-    // world.addBody(pentagon);
+     Polygon pentagon(Vec2d(300, 100), 4, 100, {.mass = 1.0f});
+     // pentagon.setMass(50.0f);
+     pentagon.setVelocity(Vec2d(0.0, 0.0)); // Set initial velocity
+     // pentagon.setAngularVelocity(0.05);     // Set initial angular velocity
+     // pentagon.applyForce(Vec2d(5, -3)); // Apply a force to the pentagon
+     world.addBody(pentagon);
 
-    // Polygon polygon1(Vec2d(500, 100), 4, 150, {.mass = 1.0f});
-    // // polygon1.setMass(50.0f);
-    // // polygon1.setVelocity(Vec2d(-10, 15)); // Set initial velocity
-    // // polygon1.setAngularVelocity(0.05);    // Set initial angular velocity
-    // world.addBody(polygon1);
+     Polygon polygon1(Vec2d(500, 100), 4, 150, {.mass = 1.0f});
+     // polygon1.setMass(50.0f);
+     // polygon1.setVelocity(Vec2d(-10, 15)); // Set initial velocity
+     // polygon1.setAngularVelocity(0.05);    // Set initial angular velocity
+     world.addBody(polygon1);
 
     Polygon square1(Vec2d(500, 1000 - 200), 4, 100, {.mass = 1.0f});
     square1.rotate(45);

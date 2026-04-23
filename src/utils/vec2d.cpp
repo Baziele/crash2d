@@ -19,14 +19,24 @@ Vec2d Vec2d::operator*(float scalar) const
     return Vec2d(x * scalar, y * scalar);
 }
 
-float Vec2d::operator*(const Vec2d &other) const
+float Vec2d::dot(const Vec2d &other) const
 {
     return x * other.x + y * other.y;
 }
 
+float Vec2d::operator*(const Vec2d &other) const
+{
+    return dot(other);
+}
+
+float Vec2d::cross(const Vec2d &other) const
+{
+    return x * other.y - y * other.x;
+}
+
 float Vec2d::length() const
 {
-    return sqrt(x * x + y * y);
+    return std::sqrt(x * x + y * y);
 }
 
 float Vec2d::distance(const Vec2d &other) const
@@ -36,7 +46,7 @@ float Vec2d::distance(const Vec2d &other) const
 
 float Vec2d::angle() const
 {
-    return atan2(y, x);
+    return std::atan2(y, x);
 }
 
 Vec2d Vec2d::normalize() const
@@ -46,6 +56,7 @@ Vec2d Vec2d::normalize() const
         return Vec2d(0, 0);
     return Vec2d(x / len, y / len);
 }
+
 Vec2d Vec2d::perpendicular() const
 {
     return Vec2d(-y, x);
