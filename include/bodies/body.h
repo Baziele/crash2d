@@ -10,6 +10,7 @@ struct Properties {
   float restitution = 0.0f;
   float drag = 0.01f;
   bool isStatic = false;
+  bool isCollidable = true;
 };
 
 // Base rigid body. Position is integrated with Verlet (center / oldCenter) and
@@ -37,6 +38,7 @@ protected:
   float m_restitution;
   float m_drag;
   bool m_isStatic;
+  bool m_isCollidable;
 
 public:
   Body();
@@ -92,12 +94,14 @@ public:
   float getRestitution() const { return m_restitution; }
   float getDrag() const { return m_drag; }
   bool isStatic() const { return m_isStatic; }
+  bool isCollidable() const { return m_isCollidable; }
 
   void setProperties(const Properties &properties);
   void setFriction(float friction) { this->m_friction = friction; }
   void setRestitution(float restitution) { this->m_restitution = restitution; }
   void setDrag(float drag) { this->m_drag = drag; }
   void setStatic(bool isStatic) { m_isStatic = isStatic; }
+  void setCollidable(bool isCollidable) { m_isCollidable = isCollidable; }
 
   // Additive rotation that preserves current angular velocity.
   void rotateRad(float angleRad);
@@ -108,4 +112,5 @@ public:
 
   virtual float getMomentOfInertia() const { return 0.0f; }
   virtual float getInverseMomentOfInertia() const { return 0.0f; }
+  virtual bool containsPoint(const Vec2d &point) const;
 };

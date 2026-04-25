@@ -1,21 +1,9 @@
 #include "../../include/bodies/circle.h"
 #include "../../include/utils/vec2d.h"
 
-Circle::Circle() : radius(1) {
-  center = Vec2d(0, 0);
-  oldCenter = Vec2d(0, 0);
-  orientationRad = 0;
-  oldOrientationRad = 0;
-  Properties defaultProperties;
-  m_mass = defaultProperties.mass;
-  m_friction = defaultProperties.friction;
-  m_restitution = defaultProperties.restitution;
-  m_drag = defaultProperties.drag;
-  m_isStatic = defaultProperties.isStatic;
-}
+Circle::Circle() : Circle(Vec2d(0, 0), 1, Properties{}) {}
 
-Circle::Circle(Vec2d center, float radius,
-               const Properties &bodyProperties = Properties{})
+Circle::Circle(Vec2d center, float radius, const Properties &bodyProperties)
     : radius(radius) {
   this->center = center;
   oldCenter = center;
@@ -26,12 +14,18 @@ Circle::Circle(Vec2d center, float radius,
   m_restitution = bodyProperties.restitution;
   m_drag = bodyProperties.drag;
   m_isStatic = bodyProperties.isStatic;
+  m_isCollidable = bodyProperties.isCollidable;
 }
 
 Projection Circle::project(const Vec2d &axis) const {
   float min = center.dot(axis) - radius;
   float max = center.dot(axis) + radius;
   return Projection(min, max);
+}
+
+bool Circle::containsPoint(const Vec2d &point) const {
+  Vec2d delta = point - center;
+  return delta.dot(delta) <= radius * radius;
 }
 
 float Circle::getMomentOfInertia() const {

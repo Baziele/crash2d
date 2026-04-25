@@ -9,7 +9,9 @@ constexpr float kRadToDeg = 180.0f / static_cast<float>(M_PI);
 }
 
 Body::Body()
-    : center(0, 0), oldCenter(0, 0), orientationRad(0), oldOrientationRad(0) {}
+    : center(0, 0), oldCenter(0, 0), orientationRad(0), oldOrientationRad(0),
+      m_mass(1.0f), m_friction(0.5f), m_restitution(0.0f), m_drag(0.01f),
+      m_isStatic(false), m_isCollidable(true) {}
 
 void Body::update(float deltaTime, Vec2d gravity)
 {
@@ -25,6 +27,12 @@ void Body::update(float deltaTime, Vec2d gravity)
     float angularVelocity = orientationRad - oldOrientationRad;
     oldOrientationRad = orientationRad;
     orientationRad = orientationRad + angularVelocity;
+}
+
+bool Body::containsPoint(const Vec2d &point) const
+{
+    (void)point;
+    return false;
 }
 
 Vec2d Body::getVelocity() const
@@ -122,6 +130,7 @@ void Body::setProperties(const Properties &properties)
     setRestitution(properties.restitution);
     setDrag(properties.drag);
     setStatic(properties.isStatic);
+    setCollidable(properties.isCollidable);
 }
 
 void Body::rotateRad(float angleRad)

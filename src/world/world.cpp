@@ -55,6 +55,9 @@ void World::resolvePenetrations() {
 
     for (size_t i = 0; i < bodies.size(); ++i) {
       for (size_t j = i + 1; j < bodies.size(); ++j) {
+        if (!bodies[i]->isCollidable() || !bodies[j]->isCollidable())
+          continue;
+
         Polygon *polygon1 = dynamic_cast<Polygon *>(bodies[i].get());
         Polygon *polygon2 = dynamic_cast<Polygon *>(bodies[j].get());
         Circle *circle1 = dynamic_cast<Circle *>(bodies[i].get());
@@ -94,6 +97,8 @@ void World::resolvePenetrations() {
 bool World::resolvePolygonPolygonPenetration(Polygon &polygon1,
                                              Polygon &polygon2) {
   bool anyPenetration = false;
+  if (!polygon1.isCollidable() || !polygon2.isCollidable())
+    return false;
   if (polygon1.isStatic() && polygon2.isStatic())
     return false;
 
@@ -141,6 +146,8 @@ bool World::resolvePolygonPolygonPenetration(Polygon &polygon1,
 
 bool World::resolveCircleCirclePenetration(Circle &circle1, Circle &circle2) {
   bool anyPenetration = false;
+  if (!circle1.isCollidable() || !circle2.isCollidable())
+    return false;
   if (circle1.isStatic() && circle2.isStatic())
     return false;
 
@@ -176,6 +183,8 @@ bool World::resolveCircleCirclePenetration(Circle &circle1, Circle &circle2) {
 
 bool World::resolveCirclePolygonPenetration(Circle &circle, Polygon &polygon) {
   bool anyPenetration = false;
+  if (!circle.isCollidable() || !polygon.isCollidable())
+    return false;
   if (circle.isStatic() && polygon.isStatic())
     return false;
 
@@ -213,6 +222,8 @@ void World::buildContactManifolds() {
   for (size_t i = 0; i < bodies.size(); ++i) {
 
     for (size_t j = i + 1; j < bodies.size(); ++j) {
+      if (!bodies[i]->isCollidable() || !bodies[j]->isCollidable())
+        continue;
 
       Polygon *polygon1 = dynamic_cast<Polygon *>(bodies[i].get());
       Polygon *polygon2 = dynamic_cast<Polygon *>(bodies[j].get());

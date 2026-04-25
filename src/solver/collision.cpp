@@ -1,10 +1,7 @@
 #include "../../include/solver/collision.h"
-#include "../../include/bodies/body.h"
 #include "../../include/bodies/polygon.h"
-#include "../../include/solver/projection.h"
 #include "../../include/utils/vec2d.h"
 
-#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -73,7 +70,11 @@ Manifold generateManifold(const MTV &mtv) {
 
   // 3) Clip the incident segment against both side planes of the reference
   //    face (planes perpendicular to the ref edge, at ref1 and ref2).
-  Vec2d refEdgeDir = (ref2 - ref1).normalize();
+  Vec2d edge = ref2 - ref1;
+  if (edge.length() < 1e-6f)
+    return Manifold(Vec2d(0, 0), {}, refBody, incBody);
+
+  Vec2d refEdgeDir = edge.normalize();
   Vec2d sideNormalAtRef1 = refEdgeDir * -1.0f; // points away from ref2
   Vec2d sideNormalAtRef2 = refEdgeDir;         // points away from ref1
 
@@ -107,7 +108,7 @@ Manifold generateManifold(const MTV &mtv) {
   constexpr float kContactSlop = 0.02f;
   std::vector<Vec2d> finalContacts;
   for (const Vec2d &pt : lastContacts) {
-    float distance = (pt - ref2).dot(refNormal);
+    float distance = (pt - ref1).dot(refNormal);
     if (distance <= kContactSlop)
       finalContacts.push_back(pt);
   }

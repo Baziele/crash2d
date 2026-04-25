@@ -55,7 +55,7 @@ int main() {
   // Heavy block dropped from above to stress the stack
   std::vector<Vec2d> heavyVerts = {Vec2d(-30, -30), Vec2d(30, -30),
                                    Vec2d(30, 30), Vec2d(-30, 30)};
-  Polygon heavyBlock(Vec2d(500, 200), heavyVerts, {.mass = 1.0f});
+  Polygon heavyBlock(Vec2d(500, 200), heavyVerts, {.mass = 10.0f});
   world.addBody(heavyBlock);
 
   // Launch the simulation

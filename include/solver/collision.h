@@ -76,12 +76,16 @@ MTV checkCircleCircleCollision(const Circle &body1, const Circle &body2);
 Manifold generateCircleCircleManifold(const MTV &mtv);
 void resolveCircleCircleCollision(Circle &circle1, Circle &circle2,
                                   const Vec2d &contactPoint,
-                                  const Vec2d &normal, float restitution,
-                                  float friction, float impulseScale);
+                                  const Vec2d &normal,
+                                  float restitution = 0.0f,
+                                  float friction = 0.5f,
+                                  float impulseScale = 1.0f);
 
 MTV checkCirclePolygonCollision(const Circle &circle, const Polygon &polygon);
 Manifold generateCirclePolygonManifold(const MTV &mtv);
 void resolveCirclePolygonCollision(Circle &circle, Polygon &polygon,
                                    const Vec2d &contactPoint,
-                                   const Vec2d &normal, float restitution,
-                                   float friction, float impulseScale);
+                                   const Vec2d &normal,
+                                   float restitution = 0.0f,
+                                   float friction = 0.5f,
+                                   float impulseScale = 1.0f);

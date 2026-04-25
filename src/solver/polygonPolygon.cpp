@@ -5,11 +5,17 @@
 #include <cmath>
 
 MTV checkCollision(const Polygon &body1, const Polygon &body2) {
+  if (!body1.isCollidable() || !body2.isCollidable())
+    return MTV(false);
+
   MTV result(false);
   result.overlap = std::numeric_limits<float>::max();
 
   auto processAxis = [&](const Vec2d &rawAxis, const Polygon *refBody,
                          const Polygon *incBody) -> bool {
+    if (rawAxis.length() < 1e-6f)
+      return true;
+
     Vec2d axis = rawAxis.normalize();
     Projection p1 = body1.project(axis);
     Projection p2 = body2.project(axis);
@@ -64,6 +70,8 @@ void resolveCollision(Body &bodyA, Body &bodyB, const Vec2d &contactPoint,
                       const Vec2d &normal, float restitution, float friction,
                       float impulseScale) {
   if (bodyA.isStatic() && bodyB.isStatic())
+    return;
+  if (!bodyA.isCollidable() || !bodyB.isCollidable())
     return;
 
   // Radii from each center to the contact point.

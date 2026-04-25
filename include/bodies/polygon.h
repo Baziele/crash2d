@@ -27,6 +27,7 @@ public:
   Vec2d getClosestVertexTo(const Vec2d &point) const;
 
   Projection project(const Vec2d &axis) const;
+  bool containsPoint(const Vec2d &point) const override;
   float getMomentOfInertia() const override;
   float getInverseMomentOfInertia() const override;
 };

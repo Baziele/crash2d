@@ -10,8 +10,10 @@ public:
   BodyType TYPE = BodyType::CIRCLE;
 
   Circle();
-  Circle(Vec2d center, float radius, const Properties &bodyProperties);
+  Circle(Vec2d center, float radius,
+         const Properties &bodyProperties = Properties{});
   Projection project(const Vec2d &axis) const;
+  bool containsPoint(const Vec2d &point) const override;
   float getMomentOfInertia() const override;
   float getInverseMomentOfInertia() const override;
 };

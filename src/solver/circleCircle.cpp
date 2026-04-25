@@ -1,15 +1,20 @@
 #include "../../include/bodies/circle.h"
 #include "../../include/solver/collision.h"
-#include <cstdio>
-#include <cstdlib>
+#include <algorithm>
+#include <cmath>
 
 MTV checkCircleCircleCollision(const Circle &body1, const Circle &body2) {
+  if (!body1.isCollidable() || !body2.isCollidable())
+    return MTV(false);
 
   Vec2d center1 = body1.center;
   Vec2d center2 = body2.center;
 
   Vec2d axis = center2 - center1;
-  axis = axis.normalize();
+  if (axis.length() < 1e-6f)
+    axis = Vec2d(1.0f, 0.0f);
+  else
+    axis = axis.normalize();
   Projection p1 = body1.project(axis);
   Projection p2 = body2.project(axis);
 
@@ -49,6 +54,8 @@ void resolveCircleCircleCollision(Circle &circle1, Circle &circle2,
                                   float friction, float impulseScale) {
 
   if (circle1.isStatic() && circle2.isStatic())
+    return;
+  if (!circle1.isCollidable() || !circle2.isCollidable())
     return;
 
   const float invMassA = circle1.getInverseMass();

@@ -2,7 +2,14 @@
 #include "../../include/bodies/polygon.h"
 #include "../../include/solver/collision.h"
 
+#include <limits>
+#include <variant>
+#include <vector>
+
 MTV checkCirclePolygonCollision(const Circle &circle, const Polygon &polygon) {
+  if (!circle.isCollidable() || !polygon.isCollidable())
+    return MTV(false);
+
   MTV result(false);
   result.overlap = std::numeric_limits<float>::max();
 
@@ -23,7 +30,14 @@ MTV checkCirclePolygonCollision(const Circle &circle, const Polygon &polygon) {
   }
 
   Vec2d closestPoint = polygon.getClosestVertexTo(circle.center);
-  Vec2d axis = (closestPoint - circle.center).normalize();
+  Vec2d axis = closestPoint - circle.center;
+  if (axis.length() < 1e-6f) {
+    axis = polygon.center - circle.center;
+    if (axis.length() < 1e-6f)
+      axis = Vec2d(1.0f, 0.0f);
+  }
+  axis = axis.normalize();
+
   Projection p1 = circle.project(axis);
   Projection p2 = polygon.project(axis);
   if (!p1.overlaps(p2))
@@ -60,9 +74,13 @@ Manifold generateCirclePolygonManifold(const MTV &mtv) {
   return Manifold(refNormal, contactPoints, refBody, incBody, penetration);
 }
 
-void resolveCirclePolygonCollision(Circle &circle, Polygon &polygon, const
-Vec2d &contactPoint, const Vec2d &normal, float restitution, float friction,
-float impulseScale) {
+void resolveCirclePolygonCollision(Circle &circle, Polygon &polygon,
+                                   const Vec2d &contactPoint,
+                                   const Vec2d &normal, float restitution,
+                                   float friction, float impulseScale) {
+  if (!circle.isCollidable() || !polygon.isCollidable())
+    return;
+
   resolveCollision(circle, polygon, contactPoint, normal, restitution, friction,
                    impulseScale);
 }

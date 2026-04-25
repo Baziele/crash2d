@@ -19,36 +19,36 @@ int main() {
 
   // Create rectangular walls around the window edges
   // Bottom wall
-  // Polygon bottomWall(Vec2d(500, 1010),
-  //                    std::vector<Vec2d>{Vec2d(-500, -10), Vec2d(500, -10),
-  //                                       Vec2d(500, 10), Vec2d(-500, 10)},
-  //                    {.isStatic = true});
-  // bottomWall.setMass(1000000.0f); // Very high mass to make it static
-  // world.addBody(bottomWall);
+  Polygon bottomWall(Vec2d(500, 1010),
+                     std::vector<Vec2d>{Vec2d(-500, -10), Vec2d(500, -10),
+                                        Vec2d(500, 10), Vec2d(-500, 10)},
+                     {.isStatic = true});
+  bottomWall.setMass(1000000.0f); // Very high mass to make it static
+  world.addBody(bottomWall);
 
-  // // Top wall
-  // Polygon topWall(Vec2d(500, -10),
-  //                 std::vector<Vec2d>{Vec2d(-500, -10), Vec2d(500, -10),
-  //                                    Vec2d(500, 10), Vec2d(-500, 10)},
-  //                 {.isStatic = true});
-  // topWall.setMass(100000000.0f);
-  // world.addBody(topWall);
+  // Top wall
+  Polygon topWall(Vec2d(500, -10),
+                  std::vector<Vec2d>{Vec2d(-500, -10), Vec2d(500, -10),
+                                     Vec2d(500, 10), Vec2d(-500, 10)},
+                  {.isStatic = true});
+  topWall.setMass(100000000.0f);
+  world.addBody(topWall);
 
-  // // Left wall
-  // Polygon leftWall(Vec2d(-10, 500),
-  //                  std::vector<Vec2d>{Vec2d(-10, -500), Vec2d(10, -500),
-  //                                     Vec2d(10, 500), Vec2d(-10, 500)},
-  //                  {.isStatic = true});
-  // leftWall.setMass(1000000.0f);
-  // world.addBody(leftWall);
+  // Left wall
+  Polygon leftWall(Vec2d(-10, 500),
+                   std::vector<Vec2d>{Vec2d(-10, -500), Vec2d(10, -500),
+                                      Vec2d(10, 500), Vec2d(-10, 500)},
+                   {.isStatic = true});
+  leftWall.setMass(1000000.0f);
+  world.addBody(leftWall);
 
-  // // Right wall
-  // Polygon rightWall(Vec2d(1010, 500),
-  //                   std::vector<Vec2d>{Vec2d(-10, -500), Vec2d(10, -500),
-  //                                      Vec2d(10, 500), Vec2d(-10, 500)},
-  //                   {.isStatic = true});
-  // rightWall.setMass(1000000.0f);
-  // world.addBody(rightWall);
+  // Right wall
+  Polygon rightWall(Vec2d(1010, 500),
+                    std::vector<Vec2d>{Vec2d(-10, -500), Vec2d(10, -500),
+                                       Vec2d(10, 500), Vec2d(-10, 500)},
+                    {.isStatic = true});
+  rightWall.setMass(1000000.0f);
+  world.addBody(rightWall);
 
   Polygon pentagon(Vec2d(300, 100), 5, 100, {.mass = 1.0f});
   pentagon.setMass(50.0f);
@@ -58,7 +58,7 @@ int main() {
   world.addBody(pentagon);
 
   Polygon polygon1(Vec2d(500, 100), 15, 150, {.mass = 1.0f});
-  polygon1.setMass(50.0f);
+  polygon1.setMass(5.0f);
   polygon1.setVelocity(Vec2d(0, 0)); // Set initial velocity
   polygon1.setAngularVelocity(0.05); // Set initial angular velocity
   world.addBody(polygon1);
@@ -90,28 +90,29 @@ int main() {
   // }
 
   // Create a border of static circles to keep dynamic circles in-bounds.
-  const float borderRadius = 12.0f;
-  const float borderSpacing = borderRadius * 2.0f;
+  // const float borderRadius = 12.0f;
+  // const float borderSpacing = borderRadius * 2.0f;
 
-  for (float x = borderRadius; x <= WINDOW_WIDTH - borderRadius;
-       x += borderSpacing) {
-    Circle topBorderCircle(Vec2d(x, borderRadius), borderRadius,
-                           {.isStatic = true});
-    Circle bottomBorderCircle(Vec2d(x, WINDOW_HEIGHT - borderRadius),
-                              borderRadius, {.isStatic = true});
-    world.addBody(topBorderCircle);
-    world.addBody(bottomBorderCircle);
-  }
+  // for (float x = borderRadius; x <= WINDOW_WIDTH - borderRadius;
+  //      x += borderSpacing) {
+  //   Circle topBorderCircle(Vec2d(x, borderRadius), borderRadius,
+  //                          {.isStatic = true});
+  //   Circle bottomBorderCircle(Vec2d(x, WINDOW_HEIGHT - borderRadius),
+  //                             borderRadius, {.isStatic = true});
+  //   world.addBody(topBorderCircle);
+  //   world.addBody(bottomBorderCircle);
+  // }
 
-  for (float y = borderRadius + borderSpacing;
-       y <= WINDOW_HEIGHT - borderRadius - borderSpacing; y += borderSpacing) {
-    Circle leftBorderCircle(Vec2d(borderRadius, y), borderRadius,
-                            {.isStatic = true});
-    Circle rightBorderCircle(Vec2d(WINDOW_WIDTH - borderRadius, y),
-                             borderRadius, {.isStatic = true});
-    world.addBody(leftBorderCircle);
-    world.addBody(rightBorderCircle);
-  }
+  // for (float y = borderRadius + borderSpacing;
+  //      y <= WINDOW_HEIGHT - borderRadius - borderSpacing; y += borderSpacing)
+  //      {
+  //   Circle leftBorderCircle(Vec2d(borderRadius, y), borderRadius,
+  //                           {.isStatic = true});
+  //   Circle rightBorderCircle(Vec2d(WINDOW_WIDTH - borderRadius, y),
+  //                            borderRadius, {.isStatic = true});
+  //   world.addBody(leftBorderCircle);
+  //   world.addBody(rightBorderCircle);
+  // }
 
   // Create a circle body and add it to the world
   Circle circle(Vec2d(500, 500), 50, {.mass = 1.0f, .friction = 0.9});

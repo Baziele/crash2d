@@ -14,10 +14,11 @@ Polygon::Polygon() {
   m_restitution = defaultProperties.restitution;
   m_drag = defaultProperties.drag;
   m_isStatic = defaultProperties.isStatic;
+  m_isCollidable = defaultProperties.isCollidable;
 }
 
 Polygon::Polygon(Vec2d center, int numVertices, float radius,
-                 const Properties &bodyProperties = Properties{}) {
+                 const Properties &bodyProperties) {
   this->center = center;
   oldCenter = center;
   orientationRad = 0;
@@ -27,6 +28,7 @@ Polygon::Polygon(Vec2d center, int numVertices, float radius,
   m_restitution = bodyProperties.restitution;
   m_drag = bodyProperties.drag;
   m_isStatic = bodyProperties.isStatic;
+  m_isCollidable = bodyProperties.isCollidable;
 
   vertices.resize(numVertices);
   for (int i = 0; i < numVertices; ++i) {
@@ -36,7 +38,7 @@ Polygon::Polygon(Vec2d center, int numVertices, float radius,
 }
 
 Polygon::Polygon(Vec2d center, std::vector<Vec2d> vertices,
-                 const Properties &bodyProperties = Properties{})
+                 const Properties &bodyProperties)
     : vertices(std::move(vertices)) {
   this->center = center;
   oldCenter = center;
@@ -47,6 +49,7 @@ Polygon::Polygon(Vec2d center, std::vector<Vec2d> vertices,
   m_restitution = bodyProperties.restitution;
   m_drag = bodyProperties.drag;
   m_isStatic = bodyProperties.isStatic;
+  m_isCollidable = bodyProperties.isCollidable;
 }
 
 std::vector<Vec2d> Polygon::getWorldVertices() const {
@@ -91,6 +94,38 @@ Projection Polygon::project(const Vec2d &axis) const {
   return Projection(min, max);
 }
 
+bool Polygon::containsPoint(const Vec2d &point) const {
+  std::vector<Vec2d> worldVertices = getWorldVertices();
+  if (worldVertices.size() < 3)
+    return false;
+
+  bool inside = false;
+  constexpr float kEdgeEpsilon = 1e-5f;
+  for (size_t i = 0, j = worldVertices.size() - 1; i < worldVertices.size();
+       j = i++) {
+    const Vec2d &a = worldVertices[j];
+    const Vec2d &b = worldVertices[i];
+    Vec2d edge = b - a;
+    Vec2d toPoint = point - a;
+
+    float cross = edge.cross(toPoint);
+    float dot = toPoint.dot(edge);
+    float edgeLenSq = edge.dot(edge);
+    if (std::abs(cross) <= kEdgeEpsilon && dot >= 0.0f &&
+        dot <= edgeLenSq)
+      return true;
+
+    bool crossesRay = (a.y > point.y) != (b.y > point.y);
+    if (crossesRay) {
+      float intersectionX =
+          (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x;
+      if (point.x < intersectionX)
+        inside = !inside;
+    }
+  }
+  return inside;
+}
+
 float Polygon::getMomentOfInertia() const {
   // Polygon moment of inertia about its centroid:
   //   I = (m / 6) * sum(|p_i x p_{i+1}| * (p_i.p_i + p_i.p_{i+1} +
@@ -131,13 +166,17 @@ float Polygon::getInverseMomentOfInertia() const {
 }
 
 Vec2d Polygon::getClosestVertexTo(const Vec2d &point) const {
-  Vec2d closestVertex = vertices[0];
-  float closestDistance = (vertices[0] - point).length();
-  for (size_t i = 1; i < vertices.size(); ++i) {
-    float distance = (vertices[i] - point).length();
+  std::vector<Vec2d> worldVertices = getWorldVertices();
+  if (worldVertices.empty()) {
+    return Vec2d(0, 0); // or handle error appropriately
+  }
+  Vec2d closestVertex = worldVertices[0];
+  float closestDistance = (worldVertices[0] - point).length();
+  for (size_t i = 1; i < worldVertices.size(); ++i) {
+    float distance = (worldVertices[i] - point).length();
     if (distance < closestDistance) {
       closestDistance = distance;
-      closestVertex = vertices[i];
+      closestVertex = worldVertices[i];
     }
   }
   return closestVertex;

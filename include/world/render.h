@@ -8,6 +8,8 @@ private:
     struct RenderWindow;
 
     std::unique_ptr<RenderWindow> window;
+    mutable int draggedBodyIndex = -1;
+    mutable Vec2d dragOffset;
 
 public:
     Render(int width, int height);
