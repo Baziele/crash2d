@@ -20,11 +20,12 @@ public:
 
     // 2D scalar cross product: x1*y2 - y1*x2. Sign encodes winding.
     float cross(const Vec2d &other) const;
-
+    Vec2d cross(float scalar) const;
     float length() const;
     float distance(const Vec2d &other) const;
     float angle() const;
-
+    
     Vec2d normalize() const;
     Vec2d perpendicular() const;
+    Vec2d inversePerpendicular() const;
 };

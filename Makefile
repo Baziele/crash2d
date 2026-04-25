@@ -2,7 +2,7 @@
 CC     := g++
 AR     := ar
 ARFLAGS:= rcs
-CFLAGS := -Wall -Wextra -fPIC             # PIC is still recommended
+CFLAGS := -std=c++17 -Wall -Wextra -fPIC  # C++17 needed for std::variant
 
 # Directories
 SRC_DIR := src

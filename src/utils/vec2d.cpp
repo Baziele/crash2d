@@ -34,6 +34,16 @@ float Vec2d::cross(const Vec2d &other) const
     return x * other.y - y * other.x;
 }
 
+Vec2d Vec2d::cross(float scalar) const
+{
+    return Vec2d(-scalar * y, scalar * x);
+}
+
+Vec2d Vec2d::inversePerpendicular() const
+{
+    return (this->perpendicular() * -1.0f);
+}
+
 float Vec2d::length() const
 {
     return std::sqrt(x * x + y * y);

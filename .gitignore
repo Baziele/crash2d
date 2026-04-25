@@ -1,0 +1,25 @@
+# Build artifacts
+build/
+**/build/
+*.o
+*.obj
+*.a
+*.so
+*.dll
+*.dylib
+
+# Compiled binaries
+**/app
+*.out
+*.exe
+
+# Logs and runtime outputs
+*.log
+log.txt
+
+# Editor/IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
