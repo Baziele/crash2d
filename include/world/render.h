@@ -9,7 +9,8 @@ private:
 
     std::unique_ptr<RenderWindow> window;
     mutable int draggedBodyIndex = -1;
-    mutable Vec2d dragOffset;
+    mutable Vec2d dragLocalAnchor;
+    mutable Vec2d dragTarget;
 
 public:
     Render(int width, int height);

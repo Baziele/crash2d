@@ -2,6 +2,7 @@
 #include "../../include/bodies/body.h"
 #include "../../include/bodies/circle.h"
 #include "../../include/bodies/polygon.h"
+#include "../../include/constraints/constraint.h"
 #include "../../include/solver/collision.h"
 #include "../../include/utils/vec2d.h"
 
@@ -22,12 +23,51 @@ constexpr int kVelocityIterations = 8;
 
 World::World(Vec2d gravity) : gravity(gravity) {}
 
-void World::addBody(Circle &circle) {
+Body *World::addBody(Circle &circle) {
   bodies.push_back(std::make_unique<Circle>(circle));
+  return bodies.back().get();
 }
 
-void World::addBody(Polygon &polygon) {
+Body *World::addBody(Polygon &polygon) {
   bodies.push_back(std::make_unique<Polygon>(polygon));
+  return bodies.back().get();
+}
+
+DistanceConstraint *World::addDistanceConstraint(
+    Body *bodyA, Body *bodyB, const Vec2d &globalAnchorA,
+    const Vec2d &globalAnchorB, float distance, float stiffness,
+    bool collideConnected, bool shouldRender) {
+  auto constraint = std::make_unique<DistanceConstraint>(
+      bodyA, bodyB, globalAnchorA, globalAnchorB, distance, stiffness,
+      collideConnected, shouldRender);
+  DistanceConstraint *result = constraint.get();
+  constraints.push_back(std::move(constraint));
+  return result;
+}
+
+RopeConstraint *World::addRopeConstraint(Body *bodyA, Body *bodyB,
+                                         const Vec2d &globalAnchorA,
+                                         const Vec2d &globalAnchorB,
+                                         float maxDistance,
+                                         bool collideConnected,
+                                         bool shouldRender) {
+  auto constraint = std::make_unique<RopeConstraint>(
+      bodyA, bodyB, globalAnchorA, globalAnchorB, maxDistance, collideConnected,
+      shouldRender);
+  RopeConstraint *result = constraint.get();
+  constraints.push_back(std::move(constraint));
+  return result;
+}
+
+RevoluteConstraint *World::addRevoluteConstraint(Body *bodyA, Body *bodyB,
+                                                 const Vec2d &globalAnchor,
+                                                 bool collideConnected,
+                                                 bool shouldRender) {
+  auto constraint = std::make_unique<RevoluteConstraint>(
+      bodyA, bodyB, globalAnchor, collideConnected, shouldRender);
+  RevoluteConstraint *result = constraint.get();
+  constraints.push_back(std::move(constraint));
+  return result;
 }
 
 void World::update(float timeStep) {
@@ -45,8 +85,10 @@ void World::solveCollisions() {
   circlePolygonManifolds.clear();
 
   resolvePenetrations();
+  solveConstraints(0.0f);
   buildContactManifolds();
   applyContactImpulses();
+  solveConstraintVelocities(0.0f);
 }
 
 void World::resolvePenetrations() {
@@ -56,6 +98,8 @@ void World::resolvePenetrations() {
     for (size_t i = 0; i < bodies.size(); ++i) {
       for (size_t j = i + 1; j < bodies.size(); ++j) {
         if (!bodies[i]->isCollidable() || !bodies[j]->isCollidable())
+          continue;
+        if (!shouldBodiesCollide(bodies[i].get(), bodies[j].get()))
           continue;
 
         Polygon *polygon1 = dynamic_cast<Polygon *>(bodies[i].get());
@@ -224,6 +268,8 @@ void World::buildContactManifolds() {
     for (size_t j = i + 1; j < bodies.size(); ++j) {
       if (!bodies[i]->isCollidable() || !bodies[j]->isCollidable())
         continue;
+      if (!shouldBodiesCollide(bodies[i].get(), bodies[j].get()))
+        continue;
 
       Polygon *polygon1 = dynamic_cast<Polygon *>(bodies[i].get());
       Polygon *polygon2 = dynamic_cast<Polygon *>(bodies[j].get());
@@ -266,6 +312,28 @@ void World::buildContactManifolds() {
       }
     }
   }
+}
+
+void World::solveConstraints(float timeStep) {
+  for (int iteration = 0; iteration < kPositionIterations; ++iteration) {
+    for (auto &constraint : constraints)
+      constraint->solvePosition(timeStep);
+  }
+}
+
+void World::solveConstraintVelocities(float timeStep) {
+  for (int iteration = 0; iteration < kVelocityIterations; ++iteration) {
+    for (auto &constraint : constraints)
+      constraint->solveVelocity(timeStep);
+  }
+}
+
+bool World::shouldBodiesCollide(const Body *bodyA, const Body *bodyB) const {
+  for (const auto &constraint : constraints) {
+    if (!constraint->collideConnected && constraint->connects(bodyA, bodyB))
+      return false;
+  }
+  return true;
 }
 
 void World::applyContactImpulses() {

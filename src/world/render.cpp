@@ -3,6 +3,7 @@
 #include "../../include/bodies/body.h"
 #include "../../include/bodies/circle.h"
 #include "../../include/bodies/polygon.h"
+#include "../../include/constraints/constraint.h"
 #include "../../include/world/render.h"
 
 #include <cmath>
@@ -27,6 +28,16 @@ Render::Render(int width, int height) {
 Render::~Render() = default;
 
 namespace {
+// All values are expressed in engine-step units to match the fixed-step Verlet
+// integrator used by World::update (1/60 s per step).
+constexpr float kMouseTimeStep = 1.0f / 60.0f;
+constexpr float kMouseFrequencyHz = 4.0f;
+constexpr float kMouseDampingRatio = 0.9f;
+// Max per-step delta velocity the joint can impart at the anchor. A small cap
+// here is what prevents the violent reaction when the cursor is yanked far
+// from the anchor of a heavy or off-center body.
+constexpr float kMouseMaxDeltaPerStep = 12.0f;
+
 bool mouseHitsBody(const Body &body, int mouseX, int mouseY) {
   return body.containsPoint(
       Vec2d(static_cast<float>(mouseX), static_cast<float>(mouseY)));
@@ -36,6 +47,83 @@ Body *bodyAtIndex(const World &world, int index) {
   if (index < 0 || static_cast<size_t>(index) >= world.bodies.size())
     return nullptr;
   return world.bodies[static_cast<size_t>(index)].get();
+}
+
+Vec2d rotatePoint(const Vec2d &point, float angleRad) {
+  float cosA = std::cos(angleRad);
+  float sinA = std::sin(angleRad);
+  return Vec2d(point.x * cosA - point.y * sinA,
+               point.x * sinA + point.y * cosA);
+}
+
+Vec2d worldToLocal(const Body &body, const Vec2d &worldPoint) {
+  return rotatePoint(worldPoint - body.center, -body.orientationRad);
+}
+
+Vec2d localToWorld(const Body &body, const Vec2d &localPoint) {
+  return body.center + rotatePoint(localPoint, body.orientationRad);
+}
+
+void applyMouseJoint(Body &body, const Vec2d &localAnchor,
+                     const Vec2d &target) {
+  if (body.isStatic())
+    return;
+
+  const float invMass = body.getInverseMass();
+  if (invMass <= 0.0f)
+    return;
+  const float invInertia = body.getInverseMomentOfInertia();
+
+  const Vec2d anchor = localToWorld(body, localAnchor);
+  const Vec2d radius = anchor - body.center;
+  const Vec2d velocity = body.getVelocity();
+  const float angularVelocity = body.getAngularVelocityRad();
+  const Vec2d anchorVelocity = velocity + radius.cross(angularVelocity);
+
+  // Discrete spring/damper expressed directly in per-step units so it stays
+  // consistent with Verlet velocity (which is dx per step, not per second):
+  //   delta_v_step = omega^2 * dt^2 * (target - anchor)
+  //                  - 2 * zeta * omega * dt * v_anchor_step
+  const float dt = kMouseTimeStep;
+  const float omega = 2.0f * static_cast<float>(M_PI) * kMouseFrequencyHz;
+  const float springCoef = omega * omega * dt * dt;
+  const float dampingCoef = 2.0f * kMouseDampingRatio * omega * dt;
+
+  Vec2d desiredDelta =
+      (target - anchor) * springCoef - anchorVelocity * dampingCoef;
+
+  const float deltaLength = desiredDelta.length();
+  if (deltaLength > kMouseMaxDeltaPerStep)
+    desiredDelta = desiredDelta * (kMouseMaxDeltaPerStep / deltaLength);
+
+  // Effective-mass matrix at the anchor:
+  //   K = invMass * I + invInertia * [[ry^2, -rx*ry], [-rx*ry, rx^2]]
+  // Solve K * j = delta_v to get the impulse that produces the desired
+  // anchor velocity change while letting the body rotate freely.
+  const float k11 = invMass + radius.y * radius.y * invInertia;
+  const float k12 = -radius.x * radius.y * invInertia;
+  const float k22 = invMass + radius.x * radius.x * invInertia;
+  const float det = k11 * k22 - k12 * k12;
+  if (det <= 1e-9f)
+    return;
+  const float invDet = 1.0f / det;
+
+  Vec2d impulse((k22 * desiredDelta.x - k12 * desiredDelta.y) * invDet,
+                (-k12 * desiredDelta.x + k11 * desiredDelta.y) * invDet);
+
+  body.setVelocity(velocity + impulse * invMass);
+  if (invInertia > 0.0f)
+    body.setAngularVelocityRad(angularVelocity +
+                               radius.cross(impulse) * invInertia);
+}
+
+void drawLine(sf::RenderWindow &window, const Vec2d &start, const Vec2d &end,
+              sf::Color color) {
+  sf::Vertex line[] = {
+      sf::Vertex(sf::Vector2f(start.x, start.y), color),
+      sf::Vertex(sf::Vector2f(end.x, end.y), color),
+  };
+  window.draw(line, 2, sf::Lines);
 }
 } // namespace
 
@@ -47,28 +135,24 @@ void Render::renderWorld(const World &world) const {
     } else if (event.type == sf::Event::MouseButtonPressed &&
                event.mouseButton.button == sf::Mouse::Left) {
       sf::Vector2i mousePos = sf::Mouse::getPosition(window->window);
+      dragTarget = Vec2d(static_cast<float>(mousePos.x),
+                         static_cast<float>(mousePos.y));
       for (size_t i = 0; i < world.bodies.size(); ++i) {
         const auto &body = world.bodies[i];
         if (!mouseHitsBody(*body, mousePos.x, mousePos.y))
           continue;
+        if (body->isStatic())
+          continue;
         draggedBodyIndex = static_cast<int>(i);
-        dragOffset =
-            Vec2d(mousePos.x - body->center.x, mousePos.y - body->center.y);
+        dragLocalAnchor = worldToLocal(*body, dragTarget);
         break;
       }
     } else if (event.type == sf::Event::MouseButtonReleased &&
                event.mouseButton.button == sf::Mouse::Left) {
       draggedBodyIndex = -1;
     } else if (event.type == sf::Event::MouseMoved && draggedBodyIndex >= 0) {
-      Body *draggedBody = bodyAtIndex(world, draggedBodyIndex);
-      if (!draggedBody) {
-        draggedBodyIndex = -1;
-        continue;
-      }
-      draggedBody->center.x = event.mouseMove.x - dragOffset.x;
-      draggedBody->center.y = event.mouseMove.y - dragOffset.y;
-      // Reset oldCenter so the drag does not inject Verlet velocity.
-      draggedBody->oldCenter = draggedBody->center;
+      dragTarget = Vec2d(static_cast<float>(event.mouseMove.x),
+                         static_cast<float>(event.mouseMove.y));
     } else if (event.type == sf::Event::MouseWheelScrolled) {
       sf::Vector2i mousePos = sf::Mouse::getPosition(window->window);
       for (auto const &body : world.bodies) {
@@ -81,6 +165,17 @@ void Render::renderWorld(const World &world) const {
         break;
       }
     }
+  }
+
+  if (draggedBodyIndex >= 0) {
+    sf::Vector2i mousePos = sf::Mouse::getPosition(window->window);
+    dragTarget = Vec2d(static_cast<float>(mousePos.x),
+                       static_cast<float>(mousePos.y));
+    Body *draggedBody = bodyAtIndex(world, draggedBodyIndex);
+    if (draggedBody)
+      applyMouseJoint(*draggedBody, dragLocalAnchor, dragTarget);
+    else
+      draggedBodyIndex = -1;
   }
 
   window->window.clear();
@@ -123,6 +218,53 @@ void Render::renderWorld(const World &world) const {
       // orientationLine.setPosition({polygon->center.x, polygon->center.y});
       // orientationLine.setFillColor(sf::Color::Red);
       // window->window.draw(orientationLine);
+    }
+  }
+
+  for (const auto &constraint : world.constraints) {
+    if (!constraint->shouldRender)
+      continue;
+
+    Vec2d anchorA = constraint->getAnchorA();
+    Vec2d anchorB = constraint->getAnchorB();
+    sf::Color color = sf::Color(120, 200, 255);
+    if (dynamic_cast<const RopeConstraint *>(constraint.get()))
+      color = sf::Color(255, 180, 90);
+    if (dynamic_cast<const RevoluteConstraint *>(constraint.get()))
+      color = sf::Color(180, 255, 120);
+
+    drawLine(window->window, anchorA, anchorB, color);
+
+    sf::CircleShape anchorDot(4);
+    anchorDot.setOrigin(4, 4);
+    anchorDot.setFillColor(color);
+    anchorDot.setPosition(anchorA.x, anchorA.y);
+    window->window.draw(anchorDot);
+    anchorDot.setPosition(anchorB.x, anchorB.y);
+    window->window.draw(anchorDot);
+
+    if (dynamic_cast<const RevoluteConstraint *>(constraint.get())) {
+      Vec2d hinge = (anchorA + anchorB) * 0.5f;
+      sf::CircleShape hingeDot(7);
+      hingeDot.setOrigin(7, 7);
+      hingeDot.setFillColor(sf::Color::Transparent);
+      hingeDot.setOutlineColor(color);
+      hingeDot.setOutlineThickness(2);
+      hingeDot.setPosition(hinge.x, hinge.y);
+      window->window.draw(hingeDot);
+    }
+  }
+
+  if (draggedBodyIndex >= 0) {
+    Body *draggedBody = bodyAtIndex(world, draggedBodyIndex);
+    if (draggedBody) {
+      Vec2d anchor = localToWorld(*draggedBody, dragLocalAnchor);
+      drawLine(window->window, anchor, dragTarget, sf::Color(255, 120, 200));
+      sf::CircleShape targetDot(5);
+      targetDot.setOrigin(5, 5);
+      targetDot.setFillColor(sf::Color(255, 120, 200));
+      targetDot.setPosition(dragTarget.x, dragTarget.y);
+      window->window.draw(targetDot);
     }
   }
 
