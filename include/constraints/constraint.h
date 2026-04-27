@@ -69,8 +69,11 @@ public:
   float lowerAngleLimitRad = 0.0f;
   float upperAngleLimitRad = 0.0f;
 
+  // Connected bodies default to NOT colliding because a revolute joint forces
+  // the two anchors to coincide, which the contact solver would otherwise
+  // continually try to push apart, producing visible jitter in chains.
   RevoluteConstraint(Body *bodyA, Body *bodyB, const Vec2d &globalAnchor,
-                     bool collideConnected = true, bool shouldRender = false);
+                     bool collideConnected = false, bool shouldRender = false);
 
   void setAngleLimitsRad(float lowerAngleLimitRad, float upperAngleLimitRad);
   void setAngleLimitsDeg(float lowerAngleLimitDeg, float upperAngleLimitDeg);
@@ -81,5 +84,7 @@ public:
 
 private:
   float referenceAngleRad;
+  void solvePointToPointPosition();
+  void solvePointToPointVelocity();
   void solveAngleLimits();
 };

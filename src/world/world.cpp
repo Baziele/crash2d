@@ -19,6 +19,11 @@ constexpr float kPositionSlop = 0.01f;
 
 // Velocity-solver iteration count (sequential impulses).
 constexpr int kVelocityIterations = 8;
+
+// Joint chains need more iterations than contacts because positional error has
+// to propagate across every connected link one constraint at a time.
+constexpr int kConstraintPositionIterations = 32;
+constexpr int kConstraintVelocityIterations = 16;
 } // namespace
 
 World::World(Vec2d gravity) : gravity(gravity) {}
@@ -315,14 +320,16 @@ void World::buildContactManifolds() {
 }
 
 void World::solveConstraints(float timeStep) {
-  for (int iteration = 0; iteration < kPositionIterations; ++iteration) {
+  for (int iteration = 0; iteration < kConstraintPositionIterations;
+       ++iteration) {
     for (auto &constraint : constraints)
       constraint->solvePosition(timeStep);
   }
 }
 
 void World::solveConstraintVelocities(float timeStep) {
-  for (int iteration = 0; iteration < kVelocityIterations; ++iteration) {
+  for (int iteration = 0; iteration < kConstraintVelocityIterations;
+       ++iteration) {
     for (auto &constraint : constraints)
       constraint->solveVelocity(timeStep);
   }

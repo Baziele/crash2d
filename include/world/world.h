@@ -36,7 +36,7 @@ public:
                                     bool shouldRender = false);
   RevoluteConstraint *addRevoluteConstraint(
       Body *bodyA, Body *bodyB, const Vec2d &globalAnchor,
-      bool collideConnected = true, bool shouldRender = false);
+      bool collideConnected = false, bool shouldRender = false);
 
   // Advance the simulation by one fixed time step. Integrates all bodies
   // then runs the collision solver.

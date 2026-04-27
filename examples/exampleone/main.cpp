@@ -63,16 +63,16 @@ int main() {
   polygon1.setAngularVelocity(0.05); // Set initial angular velocity
   world.addBody(polygon1);
 
-  // Polygon square1(Vec2d(500, 1000 - 200), 4, 100, {.mass = 1.0f});
-  // square1.rotate(45);
-  // Polygon square2(Vec2d(500, 1000 - 400), 4, 80, {.mass = 1.0f});
-  // square2.rotate(45);
-  // Polygon square3(Vec2d(500, 1000 - 600), 4, 60, {.mass = 1.0f});
-  // square3.rotate(45);
+  Polygon square1(Vec2d(500, 1000 - 200), 4, 100, {.mass = 1.0f});
+  square1.rotate(45);
+  Polygon square2(Vec2d(500, 1000 - 400), 4, 80, {.mass = 1.0f});
+  square2.rotate(45);
+  Polygon square3(Vec2d(500, 1000 - 600), 4, 60, {.mass = 1.0f});
+  square3.rotate(45);
 
-  // world.addBody(square1);
-  // world.addBody(square2);
-  // world.addBody(square3);
+  world.addBody(square1);
+  world.addBody(square2);
+  world.addBody(square3);
 
   //    Create 100 mini cubes with random velocities
   // for (int i = 0; i < 10; ++i)

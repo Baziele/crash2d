@@ -250,13 +250,102 @@ void RevoluteConstraint::clearAngleLimits() { hasAngleLimits = false; }
 
 void RevoluteConstraint::solvePosition(float timeStep) {
   (void)timeStep;
-  solveDistance(0.0f, 1.0f, false);
+  solvePointToPointPosition();
   solveAngleLimits();
 }
 
 void RevoluteConstraint::solveVelocity(float timeStep) {
   (void)timeStep;
-  dampVelocityAlong(getAnchorB() - getAnchorA(), 1.0f);
+  solvePointToPointVelocity();
+}
+
+void RevoluteConstraint::solvePointToPointPosition() {
+  if (!bodyA || !bodyB || (bodyA->isStatic() && bodyB->isStatic()))
+    return;
+
+  Vec2d anchorA = getAnchorA();
+  Vec2d anchorB = getAnchorB();
+  Vec2d error = anchorB - anchorA;
+  if (error.length() < kEpsilon)
+    return;
+
+  Vec2d rA = anchorA - bodyA->center;
+  Vec2d rB = anchorB - bodyB->center;
+  float invMassA = bodyA->getInverseMass();
+  float invMassB = bodyB->getInverseMass();
+  float invInertiaA = bodyA->getInverseMomentOfInertia();
+  float invInertiaB = bodyB->getInverseMomentOfInertia();
+
+  float k11 = invMassA + invMassB + rA.y * rA.y * invInertiaA +
+              rB.y * rB.y * invInertiaB;
+  float k12 = -rA.x * rA.y * invInertiaA - rB.x * rB.y * invInertiaB;
+  float k22 = invMassA + invMassB + rA.x * rA.x * invInertiaA +
+              rB.x * rB.x * invInertiaB;
+  float det = k11 * k22 - k12 * k12;
+  if (det <= kEpsilon)
+    return;
+
+  float invDet = 1.0f / det;
+  Vec2d impulse((k22 * error.x - k12 * error.y) * invDet,
+                (-k12 * error.x + k11 * error.y) * invDet);
+
+  if (invMassA > 0.0f)
+    translateBody(*bodyA, impulse * invMassA);
+  if (invInertiaA > 0.0f)
+    rotateBody(*bodyA, rA.cross(impulse) * invInertiaA);
+
+  if (invMassB > 0.0f)
+    translateBody(*bodyB, impulse * -invMassB);
+  if (invInertiaB > 0.0f)
+    rotateBody(*bodyB, -rB.cross(impulse) * invInertiaB);
+}
+
+void RevoluteConstraint::solvePointToPointVelocity() {
+  if (!bodyA || !bodyB || (bodyA->isStatic() && bodyB->isStatic()))
+    return;
+
+  Vec2d anchorA = getAnchorA();
+  Vec2d anchorB = getAnchorB();
+  Vec2d rA = anchorA - bodyA->center;
+  Vec2d rB = anchorB - bodyB->center;
+  float invMassA = bodyA->getInverseMass();
+  float invMassB = bodyB->getInverseMass();
+  float invInertiaA = bodyA->getInverseMomentOfInertia();
+  float invInertiaB = bodyB->getInverseMomentOfInertia();
+
+  float k11 = invMassA + invMassB + rA.y * rA.y * invInertiaA +
+              rB.y * rB.y * invInertiaB;
+  float k12 = -rA.x * rA.y * invInertiaA - rB.x * rB.y * invInertiaB;
+  float k22 = invMassA + invMassB + rA.x * rA.x * invInertiaA +
+              rB.x * rB.x * invInertiaB;
+  float det = k11 * k22 - k12 * k12;
+  if (det <= kEpsilon)
+    return;
+
+  Vec2d velocityA = bodyA->getVelocity();
+  Vec2d velocityB = bodyB->getVelocity();
+  float angularVelocityA = bodyA->getAngularVelocityRad();
+  float angularVelocityB = bodyB->getAngularVelocityRad();
+  Vec2d anchorVelocityA = velocityA + rA.cross(angularVelocityA);
+  Vec2d anchorVelocityB = velocityB + rB.cross(angularVelocityB);
+  Vec2d relativeVelocity = anchorVelocityB - anchorVelocityA;
+
+  float invDet = 1.0f / det;
+  Vec2d impulse((k22 * relativeVelocity.x - k12 * relativeVelocity.y) * invDet,
+                (-k12 * relativeVelocity.x + k11 * relativeVelocity.y) *
+                    invDet);
+
+  if (invMassA > 0.0f)
+    bodyA->setVelocity(velocityA + impulse * invMassA);
+  if (invInertiaA > 0.0f)
+    bodyA->setAngularVelocityRad(angularVelocityA +
+                                 rA.cross(impulse) * invInertiaA);
+
+  if (invMassB > 0.0f)
+    bodyB->setVelocity(velocityB - impulse * invMassB);
+  if (invInertiaB > 0.0f)
+    bodyB->setAngularVelocityRad(angularVelocityB -
+                                 rB.cross(impulse) * invInertiaB);
 }
 
 void RevoluteConstraint::solveAngleLimits() {

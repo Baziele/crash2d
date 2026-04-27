@@ -31,12 +31,12 @@ namespace {
 // All values are expressed in engine-step units to match the fixed-step Verlet
 // integrator used by World::update (1/60 s per step).
 constexpr float kMouseTimeStep = 1.0f / 60.0f;
-constexpr float kMouseFrequencyHz = 4.0f;
-constexpr float kMouseDampingRatio = 0.9f;
+constexpr float kMouseFrequencyHz = 6.0f;
+constexpr float kMouseDampingRatio = 1.0f;
 // Max per-step delta velocity the joint can impart at the anchor. A small cap
 // here is what prevents the violent reaction when the cursor is yanked far
 // from the anchor of a heavy or off-center body.
-constexpr float kMouseMaxDeltaPerStep = 12.0f;
+constexpr float kMouseMaxDeltaPerStep = 8.0f;
 
 bool mouseHitsBody(const Body &body, int mouseX, int mouseY) {
   return body.containsPoint(
