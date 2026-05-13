@@ -1,15 +1,10 @@
-# Crash2D Example Makefile
-# Builds the example app using system SFML shared libraries
+# Crash2D example — include ../Makefile.config from examples/<name>/
+
+include ../Makefile.config
 
 CXX      := g++
 CXXFLAGS := -std=c++17 -Wall -Wextra
-INCLUDES := -I../../include
-LDFLAGS  := -L../../build/lib
-LIBS     := -lcrash2d -lsfml-graphics -lsfml-window -lsfml-system -lGL
-
-PARENT_DIR := ../..
-LIBRARY    := $(PARENT_DIR)/build/lib/libcrash2d.a
-TARGET     := app
+TARGET   := app
 
 .PHONY: all clean rebuild
 
@@ -19,7 +14,7 @@ $(TARGET): main.cpp $(LIBRARY)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) main.cpp $(LDFLAGS) $(LIBS) -o $@
 
 $(LIBRARY):
-	$(MAKE) -C $(PARENT_DIR)
+	$(MAKE) -C $(REPO_ROOT)
 
 clean:
 	rm -f $(TARGET)

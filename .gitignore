@@ -18,8 +18,13 @@ build/
 log.txt
 
 # Editor/IDE
-.vscode/
+.vscode/*
+!.vscode/c_cpp_properties.json
+!.vscode/settings.json
 .idea/
+
+# Generated locally (absolute paths); run: make compile_commands.json
+/compile_commands.json
 *.swp
 *.swo
 *~

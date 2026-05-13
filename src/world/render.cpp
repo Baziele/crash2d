@@ -1,4 +1,5 @@
 #include <SFML/Graphics.hpp>
+#include <SFML/System/Angle.hpp>
 
 #include "../../include/bodies/body.h"
 #include "../../include/bodies/circle.h"
@@ -8,16 +9,18 @@
 
 #include <cmath>
 #include <cstddef>
+#include <optional>
 
 struct Render::RenderWindow {
   sf::RenderWindow window;
 
   RenderWindow(int width, int height) {
     sf::ContextSettings settings;
-    settings.antialiasingLevel = 8;
+    settings.antiAliasingLevel = 8;
     window.create(sf::VideoMode({static_cast<unsigned int>(width),
                                  static_cast<unsigned int>(height)}),
-                  "Crash2D", sf::Style::Default, settings);
+                  "Crash2D", sf::Style::Default, sf::State::Windowed,
+                  settings);
   }
 };
 
@@ -120,48 +123,53 @@ void applyMouseJoint(Body &body, const Vec2d &localAnchor,
 void drawLine(sf::RenderWindow &window, const Vec2d &start, const Vec2d &end,
               sf::Color color) {
   sf::Vertex line[] = {
-      sf::Vertex(sf::Vector2f(start.x, start.y), color),
-      sf::Vertex(sf::Vector2f(end.x, end.y), color),
+      {{start.x, start.y}, color},
+      {{end.x, end.y}, color},
   };
-  window.draw(line, 2, sf::Lines);
+  window.draw(line, 2, sf::PrimitiveType::Lines);
 }
 } // namespace
 
 void Render::renderWorld(const World &world) const {
-  sf::Event event;
-  while (window->window.pollEvent(event)) {
-    if (event.type == sf::Event::Closed) {
+  while (const std::optional<sf::Event> optEvent =
+             window->window.pollEvent()) {
+    const sf::Event &event = *optEvent;
+    if (event.is<sf::Event::Closed>()) {
       window->window.close();
-    } else if (event.type == sf::Event::MouseButtonPressed &&
-               event.mouseButton.button == sf::Mouse::Left) {
-      sf::Vector2i mousePos = sf::Mouse::getPosition(window->window);
-      dragTarget = Vec2d(static_cast<float>(mousePos.x),
-                         static_cast<float>(mousePos.y));
-      for (size_t i = 0; i < world.bodies.size(); ++i) {
-        const auto &body = world.bodies[i];
-        if (!mouseHitsBody(*body, mousePos.x, mousePos.y))
-          continue;
-        if (body->isStatic())
-          continue;
-        draggedBodyIndex = static_cast<int>(i);
-        dragLocalAnchor = worldToLocal(*body, dragTarget);
-        break;
+    } else if (const auto *pressed =
+                   event.getIf<sf::Event::MouseButtonPressed>()) {
+      if (pressed->button == sf::Mouse::Button::Left) {
+        const sf::Vector2i mousePos = pressed->position;
+        dragTarget = Vec2d(static_cast<float>(mousePos.x),
+                           static_cast<float>(mousePos.y));
+        for (size_t i = 0; i < world.bodies.size(); ++i) {
+          const auto &body = world.bodies[i];
+          if (!mouseHitsBody(*body, mousePos.x, mousePos.y))
+            continue;
+          if (body->isStatic())
+            continue;
+          draggedBodyIndex = static_cast<int>(i);
+          dragLocalAnchor = worldToLocal(*body, dragTarget);
+          break;
+        }
       }
-    } else if (event.type == sf::Event::MouseButtonReleased &&
-               event.mouseButton.button == sf::Mouse::Left) {
-      draggedBodyIndex = -1;
-    } else if (event.type == sf::Event::MouseMoved && draggedBodyIndex >= 0) {
-      dragTarget = Vec2d(static_cast<float>(event.mouseMove.x),
-                         static_cast<float>(event.mouseMove.y));
-    } else if (event.type == sf::Event::MouseWheelScrolled) {
-      sf::Vector2i mousePos = sf::Mouse::getPosition(window->window);
+    } else if (const auto *released =
+                   event.getIf<sf::Event::MouseButtonReleased>()) {
+      if (released->button == sf::Mouse::Button::Left)
+        draggedBodyIndex = -1;
+    } else if (const auto *moved = event.getIf<sf::Event::MouseMoved>()) {
+      if (draggedBodyIndex >= 0) {
+        dragTarget = Vec2d(static_cast<float>(moved->position.x),
+                           static_cast<float>(moved->position.y));
+      }
+    } else if (const auto *wheel =
+                   event.getIf<sf::Event::MouseWheelScrolled>()) {
+      const sf::Vector2i mousePos = wheel->position;
       for (auto const &body : world.bodies) {
         if (!mouseHitsBody(*body, mousePos.x, mousePos.y))
           continue;
-        // Rotate by 10 degrees per notch, preserving the fact that
-        // the body was steady (no implied angular velocity).
         body->setOrientationDeg(body->getOrientationDeg() +
-                                event.mouseWheelScroll.delta * 10.0f);
+                                wheel->delta * 10.0f);
         break;
       }
     }
@@ -183,8 +191,8 @@ void Render::renderWorld(const World &world) const {
   for (auto const &body : world.bodies) {
     if (auto circle = dynamic_cast<Circle const *>(body.get())) {
       sf::CircleShape shape(circle->radius);
-      shape.setOrigin(circle->radius, circle->radius);
-      shape.setPosition(circle->center.x, circle->center.y);
+      shape.setOrigin({circle->radius, circle->radius});
+      shape.setPosition({circle->center.x, circle->center.y});
       shape.setFillColor(sf::Color::Transparent);
       shape.setOutlineColor(circle->colliding ? sf::Color::White
                                               : sf::Color::White);
@@ -192,7 +200,7 @@ void Render::renderWorld(const World &world) const {
       window->window.draw(shape);
 
       sf::RectangleShape orientationLine({circle->radius, 2});
-      orientationLine.rotate(circle->getOrientationDeg());
+      orientationLine.rotate(sf::degrees(circle->getOrientationDeg()));
       orientationLine.setPosition({circle->center.x, circle->center.y});
       orientationLine.setFillColor(sf::Color::White);
       window->window.draw(orientationLine);
@@ -204,9 +212,9 @@ void Render::renderWorld(const World &world) const {
             j, sf::Vector2f(polygon->vertices[j].x + polygon->center.x,
                             polygon->vertices[j].y + polygon->center.y));
       }
-      shape.setOrigin(polygon->center.x, polygon->center.y);
-      shape.setPosition(polygon->center.x, polygon->center.y);
-      shape.rotate(polygon->getOrientationDeg());
+      shape.setOrigin({polygon->center.x, polygon->center.y});
+      shape.setPosition({polygon->center.x, polygon->center.y});
+      shape.rotate(sf::degrees(polygon->getOrientationDeg()));
       shape.setFillColor(sf::Color::Transparent);
       shape.setOutlineColor(polygon->colliding ? sf::Color::White
                                                : sf::Color::White);
@@ -236,21 +244,21 @@ void Render::renderWorld(const World &world) const {
     drawLine(window->window, anchorA, anchorB, color);
 
     sf::CircleShape anchorDot(4);
-    anchorDot.setOrigin(4, 4);
+    anchorDot.setOrigin({4.f, 4.f});
     anchorDot.setFillColor(color);
-    anchorDot.setPosition(anchorA.x, anchorA.y);
+    anchorDot.setPosition({anchorA.x, anchorA.y});
     window->window.draw(anchorDot);
-    anchorDot.setPosition(anchorB.x, anchorB.y);
+    anchorDot.setPosition({anchorB.x, anchorB.y});
     window->window.draw(anchorDot);
 
     if (dynamic_cast<const RevoluteConstraint *>(constraint.get())) {
       Vec2d hinge = (anchorA + anchorB) * 0.5f;
       sf::CircleShape hingeDot(7);
-      hingeDot.setOrigin(7, 7);
+      hingeDot.setOrigin({7.f, 7.f});
       hingeDot.setFillColor(sf::Color::Transparent);
       hingeDot.setOutlineColor(color);
       hingeDot.setOutlineThickness(2);
-      hingeDot.setPosition(hinge.x, hinge.y);
+      hingeDot.setPosition({hinge.x, hinge.y});
       window->window.draw(hingeDot);
     }
   }
@@ -261,9 +269,9 @@ void Render::renderWorld(const World &world) const {
       Vec2d anchor = localToWorld(*draggedBody, dragLocalAnchor);
       drawLine(window->window, anchor, dragTarget, sf::Color(255, 120, 200));
       sf::CircleShape targetDot(5);
-      targetDot.setOrigin(5, 5);
+      targetDot.setOrigin({5.f, 5.f});
       targetDot.setFillColor(sf::Color(255, 120, 200));
-      targetDot.setPosition(dragTarget.x, dragTarget.y);
+      targetDot.setPosition({dragTarget.x, dragTarget.y});
       window->window.draw(targetDot);
     }
   }
