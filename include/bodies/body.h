@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../include/utils/vec2d.h"
+#include "../bodies/shape.h"
 
 #include <vector>
 
@@ -17,6 +18,10 @@ struct Properties {
 // so is orientation (orientationRad / oldOrientationRad). Storing both sides of
 // Verlet state in SI-consistent units means the physics math never has to
 // multiply by pi/180 in the hot path.
+//
+// A body owns zero or more Shapes (stored inline as std::variant). Single-shape
+// bodies (Circle, Polygon) are thin convenience subclasses; arbitrary composites
+// are built by constructing a Body directly and calling addShape() + finalize().
 class Body {
 public:
   Vec2d center;
@@ -27,13 +32,15 @@ public:
   float orientationRad;
   float oldOrientationRad;
 
-  enum BodyType { NONE, CIRCLE, POLYGON };
-  bool colliding = false;
+  // Shapes owned by this body, in body-local space. Public so World can
+  // iterate them for shape-pair collision dispatch.
+  std::vector<Shape> shapes;
 
-  BodyType TYPE = BodyType::NONE;
+  bool colliding = false;
 
 protected:
   float m_mass;
+  float m_inertia;
   float m_friction;
   float m_restitution;
   float m_drag;
@@ -45,6 +52,16 @@ public:
   virtual ~Body() = default;
 
   void update(float deltaTime, Vec2d gravity);
+
+  // Add a shape (by value; moved into internal storage). Call finalize()
+  // after all shapes are added to compute mass properties.
+  void addShape(Shape shape);
+
+  // Recompute mass, centre of mass, and moment of inertia from the current
+  // set of shapes. Shapes are re-centred so the body origin coincides with
+  // the centre of mass (required for correct Verlet rotation). body.center
+  // is adjusted to keep the world-space appearance unchanged.
+  void finalize();
 
   // Linear velocity (Verlet: pixels per step).
   Vec2d getVelocity() const;
@@ -110,7 +127,9 @@ public:
   // name documents the unit.
   void rotate(float angleDeg) { rotateDeg(angleDeg); }
 
-  virtual float getMomentOfInertia() const { return 0.0f; }
-  virtual float getInverseMomentOfInertia() const { return 0.0f; }
+  virtual float getMomentOfInertia() const { return m_inertia; }
+  virtual float getInverseMomentOfInertia() const {
+    return (m_isStatic || m_inertia <= 0.0f) ? 0.0f : 1.0f / m_inertia;
+  }
   virtual bool containsPoint(const Vec2d &point) const;
 };

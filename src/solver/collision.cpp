@@ -1,12 +1,11 @@
 #include "../../include/solver/collision.h"
-#include "../../include/bodies/polygon.h"
 #include "../../include/utils/vec2d.h"
 
 #include <cmath>
 #include <limits>
 
 std::vector<Vec2d> clipSegmentToLine(Vec2d p1, Vec2d p2, Vec2d linePoint,
-                                     Vec2d lineNormal) {
+                                      Vec2d lineNormal) {
   std::vector<Vec2d> clippedPoints;
 
   float distance1 = (p1 - linePoint).dot(lineNormal);
@@ -28,51 +27,50 @@ std::vector<Vec2d> clipSegmentToLine(Vec2d p1, Vec2d p2, Vec2d linePoint,
   return clippedPoints;
 }
 
-Manifold generateManifold(const MTV &mtv) {
+Manifold generateManifold(const MTV &mtv,
+                          const std::vector<Vec2d> &refWorldVerts,
+                          const std::vector<Vec2d> &incWorldVerts) {
   const Vec2d refNormal = mtv.normal;
-  const auto *refBodyPtr = std::get_if<const Polygon *>(&mtv.referenceBody);
-  const auto *incBodyPtr = std::get_if<const Polygon *>(&mtv.incidentBody);
-  if (!refBodyPtr || !incBodyPtr)
-    return Manifold(Vec2d(0, 0), {}, std::monostate(), std::monostate());
-  const Polygon *refBody = *refBodyPtr;
-  const Polygon *incBody = *incBodyPtr;
+  if (!mtv.referenceBody || !mtv.incidentBody)
+    return Manifold(Vec2d(0, 0), {}, nullptr, nullptr);
+
   // 1) Reference face = edge of the reference body whose outward normal is
   //    most aligned with the collision normal.
-  std::vector<Vec2d> refVertices = refBody->getWorldVertices();
   size_t refFaceIndex = 0;
   float maxDot = -std::numeric_limits<float>::max();
-  for (size_t i = 0; i < refVertices.size(); ++i) {
-    Vec2d edge = refVertices[(i + 1) % refVertices.size()] - refVertices[i];
+  for (size_t i = 0; i < refWorldVerts.size(); ++i) {
+    Vec2d edge =
+        refWorldVerts[(i + 1) % refWorldVerts.size()] - refWorldVerts[i];
     float dot = edge.inversePerpendicular().dot(refNormal);
     if (dot > maxDot) {
       maxDot = dot;
       refFaceIndex = i;
     }
   }
-  Vec2d ref1 = refVertices[refFaceIndex];
-  Vec2d ref2 = refVertices[(refFaceIndex + 1) % refVertices.size()];
+  Vec2d ref1 = refWorldVerts[refFaceIndex];
+  Vec2d ref2 = refWorldVerts[(refFaceIndex + 1) % refWorldVerts.size()];
 
   // 2) Incident face = edge of the incident body whose outward normal is
   //    the most opposed to the collision normal.
-  std::vector<Vec2d> incVertices = incBody->getWorldVertices();
   size_t incFaceIndex = 0;
   float minDot = std::numeric_limits<float>::max();
-  for (size_t i = 0; i < incVertices.size(); ++i) {
-    Vec2d edge = incVertices[(i + 1) % incVertices.size()] - incVertices[i];
+  for (size_t i = 0; i < incWorldVerts.size(); ++i) {
+    Vec2d edge =
+        incWorldVerts[(i + 1) % incWorldVerts.size()] - incWorldVerts[i];
     float dot = edge.inversePerpendicular().dot(refNormal);
     if (dot < minDot) {
       minDot = dot;
       incFaceIndex = i;
     }
   }
-  Vec2d inc1 = incVertices[incFaceIndex];
-  Vec2d inc2 = incVertices[(incFaceIndex + 1) % incVertices.size()];
+  Vec2d inc1 = incWorldVerts[incFaceIndex];
+  Vec2d inc2 = incWorldVerts[(incFaceIndex + 1) % incWorldVerts.size()];
 
   // 3) Clip the incident segment against both side planes of the reference
   //    face (planes perpendicular to the ref edge, at ref1 and ref2).
   Vec2d edge = ref2 - ref1;
   if (edge.length() < 1e-6f)
-    return Manifold(Vec2d(0, 0), {}, refBody, incBody);
+    return Manifold(Vec2d(0, 0), {}, mtv.referenceBody, mtv.incidentBody);
 
   Vec2d refEdgeDir = edge.normalize();
   Vec2d sideNormalAtRef1 = refEdgeDir * -1.0f; // points away from ref2
@@ -81,7 +79,7 @@ Manifold generateManifold(const MTV &mtv) {
   std::vector<Vec2d> clip1 =
       clipSegmentToLine(inc1, inc2, ref1, sideNormalAtRef1);
   if (clip1.empty())
-    return Manifold(Vec2d(0, 0), {}, refBody, incBody);
+    return Manifold(Vec2d(0, 0), {}, mtv.referenceBody, mtv.incidentBody);
 
   std::vector<Vec2d> clip2;
   if (clip1.size() == 1) {
@@ -91,7 +89,7 @@ Manifold generateManifold(const MTV &mtv) {
     clip2 = clipSegmentToLine(clip1[0], clip1[1], ref2, sideNormalAtRef2);
   }
   if (clip2.empty())
-    return Manifold(Vec2d(0, 0), {}, refBody, incBody);
+    return Manifold(Vec2d(0, 0), {}, mtv.referenceBody, mtv.incidentBody);
 
   // 4) Final clip against the reference face itself. clipSegmentToLine
   //    keeps points with distance <= 0 along the supplied normal, so we
@@ -113,6 +111,6 @@ Manifold generateManifold(const MTV &mtv) {
       finalContacts.push_back(pt);
   }
 
-  return Manifold(refNormal, finalContacts, refBody, incBody, mtv.overlap, ref1,
-                  ref2, inc1, inc2);
+  return Manifold(refNormal, finalContacts, mtv.referenceBody, mtv.incidentBody,
+                  mtv.overlap, ref1, ref2, inc1, inc2);
 }

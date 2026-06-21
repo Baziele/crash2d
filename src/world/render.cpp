@@ -2,14 +2,14 @@
 #include <SFML/System/Angle.hpp>
 
 #include "../../include/bodies/body.h"
-#include "../../include/bodies/circle.h"
-#include "../../include/bodies/polygon.h"
+#include "../../include/bodies/shape.h"
 #include "../../include/constraints/constraint.h"
 #include "../../include/world/render.h"
 
 #include <cmath>
 #include <cstddef>
 #include <optional>
+#include <variant>
 
 struct Render::RenderWindow {
   sf::RenderWindow window;
@@ -189,43 +189,41 @@ void Render::renderWorld(const World &world) const {
   window->window.clear();
 
   for (auto const &body : world.bodies) {
-    if (auto circle = dynamic_cast<Circle const *>(body.get())) {
-      sf::CircleShape shape(circle->radius);
-      shape.setOrigin({circle->radius, circle->radius});
-      shape.setPosition({circle->center.x, circle->center.y});
-      shape.setFillColor(sf::Color::Transparent);
-      shape.setOutlineColor(circle->colliding ? sf::Color::White
-                                              : sf::Color::White);
-      shape.setOutlineThickness(-2);
-      window->window.draw(shape);
+    for (auto const &shape : body->shapes) {
+      std::visit(
+          [&](const auto &s) {
+            using T = std::decay_t<decltype(s)>;
+            if constexpr (std::is_same_v<T, CircleShape>) {
+              Vec2d wc = shapeWorldCenter(s, body->center,
+                                          body->orientationRad);
+              sf::CircleShape sfShape(s.radius);
+              sfShape.setOrigin({s.radius, s.radius});
+              sfShape.setPosition({wc.x, wc.y});
+              sfShape.setFillColor(sf::Color::Transparent);
+              sfShape.setOutlineColor(sf::Color::White);
+              sfShape.setOutlineThickness(-2);
+              window->window.draw(sfShape);
 
-      sf::RectangleShape orientationLine({circle->radius, 2});
-      orientationLine.rotate(sf::degrees(circle->getOrientationDeg()));
-      orientationLine.setPosition({circle->center.x, circle->center.y});
-      orientationLine.setFillColor(sf::Color::White);
-      window->window.draw(orientationLine);
-    } else if (auto polygon = dynamic_cast<Polygon const *>(body.get())) {
-      sf::ConvexShape shape;
-      shape.setPointCount(polygon->vertices.size());
-      for (size_t j = 0; j < polygon->vertices.size(); ++j) {
-        shape.setPoint(
-            j, sf::Vector2f(polygon->vertices[j].x + polygon->center.x,
-                            polygon->vertices[j].y + polygon->center.y));
-      }
-      shape.setOrigin({polygon->center.x, polygon->center.y});
-      shape.setPosition({polygon->center.x, polygon->center.y});
-      shape.rotate(sf::degrees(polygon->getOrientationDeg()));
-      shape.setFillColor(sf::Color::Transparent);
-      shape.setOutlineColor(polygon->colliding ? sf::Color::White
-                                               : sf::Color::White);
-      shape.setOutlineThickness(-2);
-      window->window.draw(shape);
-
-      // sf::RectangleShape orientationLine({30, 2});
-      // orientationLine.rotate(polygon->getOrientationDeg());
-      // orientationLine.setPosition({polygon->center.x, polygon->center.y});
-      // orientationLine.setFillColor(sf::Color::Red);
-      // window->window.draw(orientationLine);
+              sf::RectangleShape orientationLine({s.radius, 2});
+              orientationLine.rotate(
+                  sf::degrees(body->getOrientationDeg()));
+              orientationLine.setPosition({wc.x, wc.y});
+              orientationLine.setFillColor(sf::Color::White);
+              window->window.draw(orientationLine);
+            } else {
+              std::vector<Vec2d> wv = polygonWorldVertices(
+                  s, body->center, body->orientationRad);
+              sf::ConvexShape sfShape;
+              sfShape.setPointCount(wv.size());
+              for (size_t j = 0; j < wv.size(); ++j)
+                sfShape.setPoint(j, sf::Vector2f(wv[j].x, wv[j].y));
+              sfShape.setFillColor(sf::Color::Transparent);
+              sfShape.setOutlineColor(sf::Color::White);
+              sfShape.setOutlineThickness(-2);
+              window->window.draw(sfShape);
+            }
+          },
+          shape);
     }
   }
 

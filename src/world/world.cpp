@@ -2,6 +2,7 @@
 #include "../../include/bodies/body.h"
 #include "../../include/bodies/circle.h"
 #include "../../include/bodies/polygon.h"
+#include "../../include/bodies/shape.h"
 #include "../../include/constraints/constraint.h"
 #include "../../include/solver/collision.h"
 #include "../../include/utils/vec2d.h"
@@ -24,9 +25,138 @@ constexpr int kVelocityIterations = 8;
 // to propagate across every connected link one constraint at a time.
 constexpr int kConstraintPositionIterations = 32;
 constexpr int kConstraintVelocityIterations = 16;
+
+// --- Shape-pair collision dispatch ------------------------------------------
+// Given two bodies and a shape index on each, run the appropriate SAT check
+// (circle-circle, circle-polygon, polygon-polygon) and return an MTV tagged
+// with the owning body pointers. The circle is always the reference body in
+// circle-polygon checks, matching what checkCirclePolygonCollision expects.
+
+MTV checkShapePair(Body *bodyA, size_t shapeIndexA, Body *bodyB,
+                   size_t shapeIndexB) {
+  const Shape &sa = bodyA->shapes[shapeIndexA];
+  const Shape &sb = bodyB->shapes[shapeIndexB];
+
+  if (auto *ca = std::get_if<CircleShape>(&sa)) {
+    if (auto *cb = std::get_if<CircleShape>(&sb)) {
+      Vec2d cA = shapeWorldCenter(sa, bodyA->center, bodyA->orientationRad);
+      Vec2d cB = shapeWorldCenter(sb, bodyB->center, bodyB->orientationRad);
+      return checkCircleCircleCollision(cA, ca->radius, cB, cb->radius, bodyA,
+                                        bodyB);
+    }
+    if (auto *pb = std::get_if<PolygonShape>(&sb)) {
+      Vec2d cA = shapeWorldCenter(sa, bodyA->center, bodyA->orientationRad);
+      std::vector<Vec2d> wvB = polygonWorldVertices(*pb, bodyB->center,
+                                                     bodyB->orientationRad);
+      return checkCirclePolygonCollision(cA, ca->radius, wvB, bodyB->center,
+                                         bodyA, bodyB);
+    }
+  }
+  if (auto *pa = std::get_if<PolygonShape>(&sa)) {
+    if (auto *cb = std::get_if<CircleShape>(&sb)) {
+      Vec2d cB = shapeWorldCenter(sb, bodyB->center, bodyB->orientationRad);
+      std::vector<Vec2d> wvA = polygonWorldVertices(*pa, bodyA->center,
+                                                     bodyA->orientationRad);
+      return checkCirclePolygonCollision(cB, cb->radius, wvA, bodyA->center,
+                                         bodyB, bodyA);
+    }
+    if (auto *pb = std::get_if<PolygonShape>(&sb)) {
+      std::vector<Vec2d> wvA = polygonWorldVertices(*pa, bodyA->center,
+                                                      bodyA->orientationRad);
+      std::vector<Vec2d> wvB = polygonWorldVertices(*pb, bodyB->center,
+                                                      bodyB->orientationRad);
+      return checkCollision(wvA, bodyA->center, wvB, bodyB->center, bodyA,
+                            bodyB);
+    }
+  }
+  return MTV(false);
+}
+
+// Generate a contact manifold from an MTV produced by checkShapePair.
+// The geometry needed by the manifold generator (world vertices for polygons,
+// world center + radius for circles) is re-derived from the shapes here.
+
+Manifold generateShapePairManifold(const MTV &mtv, Body *bodyA,
+                                   size_t shapeIndexA, Body *bodyB,
+                                   size_t shapeIndexB) {
+  const Shape &sa = bodyA->shapes[shapeIndexA];
+  const Shape &sb = bodyB->shapes[shapeIndexB];
+
+  if (auto *ca = std::get_if<CircleShape>(&sa)) {
+    if (std::holds_alternative<CircleShape>(sb)) {
+      Vec2d refCenter =
+          shapeWorldCenter(sa, bodyA->center, bodyA->orientationRad);
+      return generateCircleCircleManifold(mtv, refCenter, ca->radius);
+    }
+    if (std::holds_alternative<PolygonShape>(sb)) {
+      Vec2d circleCenter =
+          shapeWorldCenter(sa, bodyA->center, bodyA->orientationRad);
+      return generateCirclePolygonManifold(mtv, circleCenter, ca->radius);
+    }
+  }
+  if (auto *pa = std::get_if<PolygonShape>(&sa)) {
+    if (auto *cb = std::get_if<CircleShape>(&sb)) {
+      // Circle is the reference (bodyB); polygon is the incident (bodyA).
+      Vec2d circleCenter =
+          shapeWorldCenter(sb, bodyB->center, bodyB->orientationRad);
+      return generateCirclePolygonManifold(mtv, circleCenter, cb->radius);
+    }
+    if (auto *pb = std::get_if<PolygonShape>(&sb)) {
+      std::vector<Vec2d> wvA = polygonWorldVertices(*pa, bodyA->center,
+                                                     bodyA->orientationRad);
+      std::vector<Vec2d> wvB = polygonWorldVertices(*pb, bodyB->center,
+                                                     bodyB->orientationRad);
+      if (mtv.referenceBody == bodyA)
+        return generateManifold(mtv, wvA, wvB);
+      else
+        return generateManifold(mtv, wvB, wvA);
+    }
+  }
+  return Manifold(Vec2d(0, 0), {}, nullptr, nullptr);
+}
+
+// Apply position correction (Baumgarte-style) from an MTV. Shifts both
+// bodies' center AND oldCenter so Verlet linear velocity is preserved.
+bool applyPositionCorrection(const MTV &mtv) {
+  if (!mtv.isColliding || !mtv.referenceBody || !mtv.incidentBody)
+    return false;
+
+  Body *refBody = const_cast<Body *>(mtv.referenceBody);
+  Body *incBody = const_cast<Body *>(mtv.incidentBody);
+  if (refBody->isStatic() && incBody->isStatic())
+    return false;
+
+  float penetration = mtv.overlap - kPositionSlop;
+  if (penetration <= 0.0f)
+    return false;
+
+  float invMassA = refBody->getInverseMass();
+  float invMassB = incBody->getInverseMass();
+  float totalInvMass = invMassA + invMassB;
+  if (totalInvMass <= 0.0f)
+    return false;
+
+  Vec2d correction =
+      mtv.normal * (penetration * kPositionPercent / totalInvMass);
+
+  if (invMassA > 0.0f) {
+    refBody->center = refBody->center - correction * invMassA;
+    refBody->oldCenter = refBody->oldCenter - correction * invMassA;
+  }
+  if (invMassB > 0.0f) {
+    incBody->center = incBody->center + correction * invMassB;
+    incBody->oldCenter = incBody->oldCenter + correction * invMassB;
+  }
+  return true;
+}
 } // namespace
 
 World::World(Vec2d gravity) : gravity(gravity) {}
+
+Body *World::addBody(Body &body) {
+  bodies.push_back(std::make_unique<Body>(body));
+  return bodies.back().get();
+}
 
 Body *World::addBody(Circle &circle) {
   bodies.push_back(std::make_unique<Circle>(circle));
@@ -86,8 +216,6 @@ void World::solveCollisions() {
   for (auto &body : bodies)
     body->setColliding(false);
   manifolds.clear();
-  circleCircleManifolds.clear();
-  circlePolygonManifolds.clear();
 
   resolvePenetrations();
   solveConstraints(0.0f);
@@ -107,34 +235,17 @@ void World::resolvePenetrations() {
         if (!shouldBodiesCollide(bodies[i].get(), bodies[j].get()))
           continue;
 
-        Polygon *polygon1 = dynamic_cast<Polygon *>(bodies[i].get());
-        Polygon *polygon2 = dynamic_cast<Polygon *>(bodies[j].get());
-        Circle *circle1 = dynamic_cast<Circle *>(bodies[i].get());
-        Circle *circle2 = dynamic_cast<Circle *>(bodies[j].get());
-        if (polygon1 && polygon2) {
-
-          anyPenetration =
-              resolvePolygonPolygonPenetration(*polygon1, *polygon2) ||
-              anyPenetration;
-        }
-
-        if (circle1 && circle2) {
-
-          anyPenetration =
-              resolveCircleCirclePenetration(*circle1, *circle2) ||
-              anyPenetration;
-        }
-
-        if (polygon1 && circle2) {
-          anyPenetration =
-              resolveCirclePolygonPenetration(*circle2, *polygon1) ||
-              anyPenetration;
-        }
-
-        if (circle1 && polygon2) {
-          anyPenetration =
-              resolveCirclePolygonPenetration(*circle1, *polygon2) ||
-              anyPenetration;
+        // Nested shape-pair loop: test every shape on body i against every
+        // shape on body j. Same-body shape pairs are never tested (the i<j
+        // body loop skips them), so a composite's overlapping components
+        // (e.g. a capsule's circle end caps touching the rect) don't
+        // self-collide.
+        for (size_t si = 0; si < bodies[i]->shapes.size(); ++si) {
+          for (size_t sj = 0; sj < bodies[j]->shapes.size(); ++sj) {
+            MTV mtv = checkShapePair(bodies[i].get(), si, bodies[j].get(), sj);
+            if (applyPositionCorrection(mtv))
+              anyPenetration = true;
+          }
         }
       }
     }
@@ -143,176 +254,23 @@ void World::resolvePenetrations() {
   }
 }
 
-bool World::resolvePolygonPolygonPenetration(Polygon &polygon1,
-                                             Polygon &polygon2) {
-  bool anyPenetration = false;
-  if (!polygon1.isCollidable() || !polygon2.isCollidable())
-    return false;
-  if (polygon1.isStatic() && polygon2.isStatic())
-    return false;
-
-  MTV mtv = checkCollision(polygon1, polygon2);
-  if (!mtv.isColliding)
-    return false;
-
-  // checkCollision() guarantees mtv.normal points from the
-  // reference body to the incident body, and that those
-  // pointers reference polygon1 / polygon2.
-  const auto *refBodyPtr = std::get_if<const Polygon *>(&mtv.referenceBody);
-  const auto *incBodyPtr = std::get_if<const Polygon *>(&mtv.incidentBody);
-  if (!refBodyPtr || !incBodyPtr)
-    return false;
-  auto *refBody = const_cast<Polygon *>(*refBodyPtr);
-  auto *incBody = const_cast<Polygon *>(*incBodyPtr);
-
-  float penetration = mtv.overlap - kPositionSlop;
-  if (penetration <= 0.0f)
-    return false;
-
-  float invMassA = refBody->getInverseMass();
-  float invMassB = incBody->getInverseMass();
-  float totalInvMass = invMassA + invMassB;
-  if (totalInvMass <= 0.0f)
-    return false;
-
-  anyPenetration = true;
-
-  Vec2d correction =
-      mtv.normal * (penetration * kPositionPercent / totalInvMass);
-
-  // Shift center AND oldCenter by the same amount so the
-  // Verlet linear velocity is preserved across the correction.
-  if (invMassA > 0.0f) {
-    refBody->center = refBody->center - correction * invMassA;
-    refBody->oldCenter = refBody->oldCenter - correction * invMassA;
-  }
-  if (invMassB > 0.0f) {
-    incBody->center = incBody->center + correction * invMassB;
-    incBody->oldCenter = incBody->oldCenter + correction * invMassB;
-  }
-  return anyPenetration;
-}
-
-bool World::resolveCircleCirclePenetration(Circle &circle1, Circle &circle2) {
-  bool anyPenetration = false;
-  if (!circle1.isCollidable() || !circle2.isCollidable())
-    return false;
-  if (circle1.isStatic() && circle2.isStatic())
-    return false;
-
-  MTV mtv = checkCircleCircleCollision(circle1, circle2);
-  if (!mtv.isColliding)
-    return false;
-
-  float penetration = mtv.overlap - kPositionSlop;
-  if (penetration <= 0.0f)
-    return false;
-
-  float invMassA = circle1.getInverseMass();
-  float invMassB = circle2.getInverseMass();
-  float totalInvMass = invMassA + invMassB;
-  if (totalInvMass <= 0.0f)
-    return false;
-
-  anyPenetration = true;
-
-  Vec2d correction =
-      mtv.normal * (penetration * kPositionPercent / totalInvMass);
-
-  if (invMassA > 0.0f) {
-    circle1.center = circle1.center - correction * invMassA;
-    circle1.oldCenter = circle1.oldCenter - correction * invMassA;
-  }
-  if (invMassB > 0.0f) {
-    circle2.center = circle2.center + correction * invMassB;
-    circle2.oldCenter = circle2.oldCenter + correction * invMassB;
-  }
-  return anyPenetration;
-}
-
-bool World::resolveCirclePolygonPenetration(Circle &circle, Polygon &polygon) {
-  bool anyPenetration = false;
-  if (!circle.isCollidable() || !polygon.isCollidable())
-    return false;
-  if (circle.isStatic() && polygon.isStatic())
-    return false;
-
-  MTV mtv = checkCirclePolygonCollision(circle, polygon);
-  if (!mtv.isColliding)
-    return false;
-
-  float penetration = mtv.overlap - kPositionSlop;
-  if (penetration <= 0.0f)
-    return false;
-
-  float invMassA = circle.getInverseMass();
-  float invMassB = polygon.getInverseMass();
-  float totalInvMass = invMassA + invMassB;
-  if (totalInvMass <= 0.0f)
-    return false;
-
-  anyPenetration = true;
-
-  Vec2d correction =
-      mtv.normal * (penetration * kPositionPercent / totalInvMass);
-
-  if (invMassA > 0.0f) {
-    circle.center = circle.center - correction * invMassA;
-    circle.oldCenter = circle.oldCenter - correction * invMassA;
-  }
-  if (invMassB > 0.0f) {
-    polygon.center = polygon.center + correction * invMassB;
-    polygon.oldCenter = polygon.oldCenter + correction * invMassB;
-  }
-  return anyPenetration;
-}
-
 void World::buildContactManifolds() {
   for (size_t i = 0; i < bodies.size(); ++i) {
-
     for (size_t j = i + 1; j < bodies.size(); ++j) {
       if (!bodies[i]->isCollidable() || !bodies[j]->isCollidable())
         continue;
       if (!shouldBodiesCollide(bodies[i].get(), bodies[j].get()))
         continue;
 
-      Polygon *polygon1 = dynamic_cast<Polygon *>(bodies[i].get());
-      Polygon *polygon2 = dynamic_cast<Polygon *>(bodies[j].get());
-      Circle *circle1 = dynamic_cast<Circle *>(bodies[i].get());
-      Circle *circle2 = dynamic_cast<Circle *>(bodies[j].get());
-      if (polygon1 && polygon2) {
-        MTV mtv = checkCollision(*polygon1, *polygon2);
-        if (mtv.isColliding) {
-          polygon1->setColliding(true);
-          polygon2->setColliding(true);
-          manifolds.push_back(generateManifold(mtv));
-        }
-      }
-
-      if (circle1 && circle2) {
-        MTV mtv = checkCircleCircleCollision(*circle1, *circle2);
-        if (mtv.isColliding) {
-          circle1->setColliding(true);
-          circle2->setColliding(true);
-          circleCircleManifolds.push_back(generateCircleCircleManifold(mtv));
-        }
-      }
-
-      if (polygon1 && circle2) {
-        MTV mtv = checkCirclePolygonCollision(*circle2, *polygon1);
-        if (mtv.isColliding) {
-          circle2->setColliding(true);
-          polygon1->setColliding(true);
-          circlePolygonManifolds.push_back(generateCirclePolygonManifold(mtv));
-        }
-      }
-
-      if (circle1 && polygon2) {
-        MTV mtv = checkCirclePolygonCollision(*circle1, *polygon2);
-        if (mtv.isColliding) {
-          circle1->setColliding(true);
-          polygon2->setColliding(true);
-          circlePolygonManifolds.push_back(generateCirclePolygonManifold(mtv));
+      for (size_t si = 0; si < bodies[i]->shapes.size(); ++si) {
+        for (size_t sj = 0; sj < bodies[j]->shapes.size(); ++sj) {
+          MTV mtv = checkShapePair(bodies[i].get(), si, bodies[j].get(), sj);
+          if (mtv.isColliding) {
+            bodies[i]->setColliding(true);
+            bodies[j]->setColliding(true);
+            manifolds.push_back(generateShapePairManifold(
+                mtv, bodies[i].get(), si, bodies[j].get(), sj));
+          }
         }
       }
     }
@@ -346,94 +304,30 @@ bool World::shouldBodiesCollide(const Body *bodyA, const Body *bodyB) const {
 void World::applyContactImpulses() {
   for (int iteration = 0; iteration < kVelocityIterations; ++iteration) {
     for (auto &manifold : manifolds) {
-      if (!manifold.contactPoints.empty()) {
+      if (manifold.contactPoints.empty())
+        continue;
+      if (!manifold.referenceBody || !manifold.incidentBody)
+        continue;
 
-        const auto *refBodyPtr =
-            std::get_if<const Polygon *>(&manifold.referenceBody);
-        const auto *incBodyPtr =
-            std::get_if<const Polygon *>(&manifold.incidentBody);
-        if (refBodyPtr && incBodyPtr) {
-          auto *refBody = const_cast<Polygon *>(*refBodyPtr);
-          auto *incBody = const_cast<Polygon *>(*incBodyPtr);
+      Body *refBody = const_cast<Body *>(manifold.referenceBody);
+      Body *incBody = const_cast<Body *>(manifold.incidentBody);
 
-          float restitution =
-              std::max(refBody->getRestitution(), incBody->getRestitution());
+      float restitution =
+          std::max(refBody->getRestitution(), incBody->getRestitution());
 
-          // Pair friction: geometric mean. A frictionless body (mu = 0)
-          // produces a frictionless pair.
-          float frictionProduct =
-              std::max(0.0f, refBody->getFriction() * incBody->getFriction());
-          float friction = std::sqrt(frictionProduct);
+      // Pair friction: geometric mean. A frictionless body (mu = 0)
+      // produces a frictionless pair.
+      float frictionProduct =
+          std::max(0.0f, refBody->getFriction() * incBody->getFriction());
+      float friction = std::sqrt(frictionProduct);
 
-          // Split impulse evenly across contacts; the iteration loop lets
-          // the total impulse converge to the correct value via Gauss-Seidel.
-          float invContacts =
-              1.0f / std::max<size_t>(1u, manifold.contactPoints.size());
-          for (auto &contact : manifold.contactPoints) {
-            resolveCollision(*refBody, *incBody, contact, manifold.normal,
-                             restitution, friction, invContacts);
-          }
-        }
-      }
-    }
-
-    for (auto &manifold : circleCircleManifolds) {
-      if (!manifold.contactPoints.empty()) {
-
-        const auto *refBodyPtr =
-            std::get_if<const Circle *>(&manifold.referenceBody);
-        const auto *incBodyPtr =
-            std::get_if<const Circle *>(&manifold.incidentBody);
-        if (refBodyPtr && incBodyPtr) {
-          auto *refBody = const_cast<Circle *>(*refBodyPtr);
-          auto *incBody = const_cast<Circle *>(*incBodyPtr);
-
-          float restitution =
-              std::max(refBody->getRestitution(), incBody->getRestitution());
-
-          // Pair friction: geometric mean. A frictionless body (mu = 0)
-          // produces a frictionless pair.
-          float frictionProduct =
-              std::max(0.0f, refBody->getFriction() * incBody->getFriction());
-          float friction = std::sqrt(frictionProduct);
-
-          float invContacts =
-              1.0f / std::max<size_t>(1u, manifold.contactPoints.size());
-          for (auto &contact : manifold.contactPoints) {
-            resolveCircleCircleCollision(*refBody, *incBody, contact,
-                                         manifold.normal, restitution, friction,
-                                         invContacts);
-          }
-        }
-      }
-    }
-
-    for (auto &manifold : circlePolygonManifolds) {
-      if (!manifold.contactPoints.empty()) {
-
-        const auto *refBodyPtr =
-            std::get_if<const Circle *>(&manifold.referenceBody);
-        const auto *incBodyPtr =
-            std::get_if<const Polygon *>(&manifold.incidentBody);
-        if (refBodyPtr && incBodyPtr) {
-          auto *refBody = const_cast<Circle *>(*refBodyPtr);
-          auto *incBody = const_cast<Polygon *>(*incBodyPtr);
-
-          float restitution =
-              std::max(refBody->getRestitution(), incBody->getRestitution());
-
-          float frictionProduct =
-              std::max(0.0f, refBody->getFriction() * incBody->getFriction());
-          float friction = std::sqrt(frictionProduct);
-
-          float invContacts =
-              1.0f / std::max<size_t>(1u, manifold.contactPoints.size());
-          for (auto &contact : manifold.contactPoints) {
-            resolveCirclePolygonCollision(*refBody, *incBody, contact,
-                                          manifold.normal, restitution,
-                                          friction, invContacts);
-          }
-        }
+      // Split impulse evenly across contacts; the iteration loop lets
+      // the total impulse converge to the correct value via Gauss-Seidel.
+      float invContacts =
+          1.0f / std::max<size_t>(1u, manifold.contactPoints.size());
+      for (auto &contact : manifold.contactPoints) {
+        resolveCollision(*refBody, *incBody, contact, manifold.normal,
+                         restitution, friction, invContacts);
       }
     }
   }

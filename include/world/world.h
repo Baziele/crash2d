@@ -14,13 +14,12 @@ class World {
 public:
   Vec2d gravity;
   std::vector<Manifold> manifolds;
-  std::vector<Manifold> circleCircleManifolds;
-  std::vector<Manifold> circlePolygonManifolds;
   std::vector<std::unique_ptr<Body>> bodies;
   std::vector<std::unique_ptr<Constraint>> constraints;
 
   World(Vec2d gravity);
 
+  Body *addBody(Body &body);
   Body *addBody(Circle &circle);
   Body *addBody(Polygon &polygon);
 
@@ -60,9 +59,4 @@ private:
   void solveConstraints(float timeStep);
   void solveConstraintVelocities(float timeStep);
   bool shouldBodiesCollide(const Body *bodyA, const Body *bodyB) const;
-
-  void buildPolygonPolygonManifold(Polygon *polygon1, Polygon *polygon2);
-  bool resolvePolygonPolygonPenetration(Polygon &polygon1, Polygon &polygon2);
-  bool resolveCircleCirclePenetration(Circle &circle1, Circle &circle2);
-  bool resolveCirclePolygonPenetration(Circle &circle, Polygon &polygon);
 };
