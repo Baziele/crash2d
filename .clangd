@@ -1,5 +1,4 @@
 CompileFlags:
-  Add:
-    - -std=c++17
-    - -I
-    - ./dependancies/sfml/include
+  # Use the compile_commands.json that CMake generates in build/
+  # (configure with: cmake -S . -B build)
+  CompilationDatabase: build/

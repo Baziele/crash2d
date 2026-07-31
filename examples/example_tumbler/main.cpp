@@ -92,7 +92,6 @@ int main() {
       makeBoxShapeAt(CONTAINER_HALF, WALL_HALF,
                      Vec2d(0.0f, -CONTAINER_HALF)));           // bottom
   container.center = Vec2d(CONTAINER_CX, CONTAINER_CY);
-  container.oldCenter = container.center;
   container.setProperties({.mass = 200.0f, .friction = 0.5f,
                            .restitution = 0.1f, .drag = 0.0f});
   container.finalize();
