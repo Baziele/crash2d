@@ -104,7 +104,6 @@ int main() {
     w.addShape(makeBarShape(wheelR * 0.95f, wheelR * 0.12f, 0.0f));
     w.addShape(makeBarShape(wheelR * 0.95f, wheelR * 0.12f, kPi / 2.0f));
     w.center = center;
-    w.oldCenter = center;
     w.setProperties(wheelProps);
     w.finalize();
     w.setVelocity(Vec2d(1.5f, 0.0f));
@@ -133,7 +132,6 @@ int main() {
       makeBoxShapeAt(px(0.3f), px(3.0f), Vec2d(0.0f, px(3.0f))));  // bar
   mace.addShape(CircleShape{px(1.0f), Vec2d(0.0f, px(6.0f))});     // head
   mace.center = Vec2d(toX(0.0f), toY(7.0f));
-  mace.oldCenter = mace.center;
   mace.setProperties({.mass = 6.0f, .friction = 0.5f, .restitution = 0.2f,
                       .drag = 0.001f});
   mace.finalize();
@@ -183,7 +181,6 @@ int main() {
     d.addShape(CircleShape{headR, Vec2d(halfSpan, 0.0f)});
     d.addShape(makeBarShape(halfSpan, px(0.18f), 0.0f));
     d.center = center;
-    d.oldCenter = center;
     d.setProperties(dumbbellProps);
     d.finalize();
     d.setOrientationRad(orientRad);
@@ -212,7 +209,6 @@ int main() {
     h.addShape(makeBoxShapeAt(px(0.15f), px(1.2f),
                               Vec2d(0.0f, px(1.6f))));            // handle
     h.center = center;
-    h.oldCenter = center;
     h.setProperties(hammerProps);
     h.finalize();
     h.setOrientationRad(orientRad);
@@ -244,7 +240,6 @@ int main() {
     s.addShape(makeBarShape(halfLen, halfThick, kPi / 2.0f));
     s.addShape(makeBarShape(halfLen, halfThick, 3.0f * kPi / 4.0f));
     s.center = center;
-    s.oldCenter = center;
     s.setProperties(starProps);
     s.finalize();
     s.setAngularVelocityDeg(spinDeg);
@@ -264,7 +259,12 @@ int main() {
   Polygon post = makeBox(Vec2d(toX(13.0f), toY(2.0f)), px(0.5f), px(2.0f),
                          staticProps);
   world.addBody(post);
-  Circle pivotPin(Vec2d(toX(13.0f), toY(4.05f)), px(0.2f),
+  // Pivot pin sits above the post top (y=4.0) so the beam clears the post
+  // instead of penetrating it. With the beam buried 0.3m inside the post,
+  // the contact solver (post-vs-beam) and the revolute joint fought every
+  // step, producing the persistent twitch. collideConnected=false only
+  // suppresses pivotPin-vs-beam, not post-vs-beam.
+  Circle pivotPin(Vec2d(toX(13.0f), toY(4.55f)), px(0.2f),
                   {.isStatic = true, .isCollidable = false});
   Body *pivotBody = world.addBody(pivotPin);
 
@@ -275,25 +275,24 @@ int main() {
   beam.addShape(makeBoxShape(beamHalfLen, beamHalfThick));
   beam.addShape(CircleShape{beamHalfThick, Vec2d(-beamHalfLen, 0.0f)});
   beam.addShape(CircleShape{beamHalfThick, Vec2d(beamHalfLen, 0.0f)});
-  beam.center = Vec2d(toX(13.0f), toY(4.05f));
-  beam.oldCenter = beam.center;
+  beam.center = Vec2d(toX(13.0f), toY(4.55f));
   beam.setProperties({.mass = 6.0f, .friction = 0.7f, .restitution = 0.1f,
                       .drag = 0.001f});
   beam.finalize();
   Body *beamBody = world.addBody(beam);
 
   world.addRevoluteConstraint(pivotBody, beamBody,
-                              Vec2d(toX(13.0f), toY(4.05f)), false, true);
+                              Vec2d(toX(13.0f), toY(4.55f)), false, true);
 
   // Light projectile resting on the left end of the beam.
-  Polygon projectile = makeBox(Vec2d(toX(12.0f), toY(4.75f)), px(0.35f),
+  Polygon projectile = makeBox(Vec2d(toX(12.0f), toY(5.25f)), px(0.35f),
                                px(0.35f),
                                {.mass = 0.4f, .friction = 0.6f,
                                 .restitution = 0.4f});
   world.addBody(projectile);
 
   // Heavy drop weight, just above the right end of the beam.
-  Polygon dropWeight = makeBox(Vec2d(toX(14.0f), toY(5.3f)), px(0.85f),
+  Polygon dropWeight = makeBox(Vec2d(toX(14.0f), toY(5.8f)), px(0.85f),
                                px(0.85f),
                                {.mass = 20.0f, .friction = 0.4f,
                                 .restitution = 0.1f});

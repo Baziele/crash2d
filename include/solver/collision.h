@@ -6,6 +6,23 @@
 
 #include <vector>
 
+// Penetration slop. Contacts at or below this depth are kept by the manifold
+// builder (so resting bodies still get a supporting contact + friction) but
+// are NOT pushed apart by the position solver, so resting stacks park at a
+// small allowed penetration rather than fighting over-correction jitter.
+// Sharing one value here keeps the clipping-retention threshold and the
+// position-correction threshold in lock-step (a previous mismatch left a
+// 0.01-wide band that was "in contact but never corrected").
+//
+// Tuned for pixel-unit worlds: at gravity ~980 px/s^2 and 60 Hz, per-step
+// velocity is ~0.27 px/step, so a 0.01 px slop is dwarfed by single-step
+// penetration. ~0.5 px is ~1-2% of typical body sizes (30-60 px) — wide
+// enough to keep both vertices of a resting pentagon in the manifold (so
+// friction damps rocking) and to absorb sub-step penetration differences
+// without injecting Baumgarte torque, but small enough to be visually
+// imperceptible.
+inline constexpr float kContactSlop = 0.5f;
+
 // Minimum-translation-vector result of a Separating-Axis-Theorem check.
 // `normal` always points from the reference body toward the incident body
 // so the downstream solver never has to re-derive direction.
@@ -43,6 +60,13 @@ public:
   Vec2d incidentEdgeA;
   Vec2d incidentEdgeB;
 
+  // Index (into the reference / incident body's world-vertex ring) of the
+  // edge used as the reference / incident face. Used by the persistent
+  // arbiter to match contacts across frames even when bodies swap roles.
+  // SIZE_MAX means "n/a" (single-contact manifolds like circle-circle).
+  std::size_t refFaceIndex = static_cast<std::size_t>(-1);
+  std::size_t incFaceIndex = static_cast<std::size_t>(-1);
+
   Manifold(Vec2d normal, std::vector<Vec2d> contactPoints,
            const Body *referenceBody, const Body *incidentBody,
            float penetration = 0.0f, Vec2d referenceEdgeA = Vec2d(0, 0),
@@ -73,13 +97,6 @@ std::vector<Vec2d> clipSegmentToLine(Vec2d p1, Vec2d p2, Vec2d linePoint,
 Manifold generateManifold(const MTV &mtv,
                           const std::vector<Vec2d> &refWorldVerts,
                           const std::vector<Vec2d> &incWorldVerts);
-
-// Sequential-impulse contact resolution: applies a normal impulse (with
-// restitution) and a tangential Coulomb-friction impulse at a single contact.
-// Shape-agnostic — works on any Body (single-shape or composite).
-void resolveCollision(Body &bodyA, Body &bodyB, const Vec2d &contactPoint,
-                      const Vec2d &normal, float restitution = 0.0f,
-                      float friction = 0.5f, float impulseScale = 1.0f);
 
 // Circle-circle SAT, given world-space centers and radii.
 MTV checkCircleCircleCollision(Vec2d centerA, float radiusA, Vec2d centerB,

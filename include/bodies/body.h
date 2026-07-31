@@ -14,10 +14,14 @@ struct Properties {
   bool isCollidable = true;
 };
 
-// Base rigid body. Position is integrated with Verlet (center / oldCenter) and
-// so is orientation (orientationRad / oldOrientationRad). Storing both sides of
-// Verlet state in SI-consistent units means the physics math never has to
-// multiply by pi/180 in the hot path.
+// Rigid body integrated with per-step semi-implicit Euler. Time is in
+// step units (1/60 s default) so `velocity` and `angularVelocity` are
+// per-step deltas (not per-second); gravity and impulses are scaled by
+// dt^2 within the integrator. This is mathematically equivalent to the
+// previous Position-Verlet (center / oldCenter) for free-fall and for
+// constraint impulses, but stores velocity as first-class state so the
+// sequential-impulse solver / warm-start can read and write it directly
+// without going through the position history.
 //
 // A body owns zero or more Shapes (stored inline as std::variant). Single-shape
 // bodies (Circle, Polygon) are thin convenience subclasses; arbitrary composites
@@ -25,12 +29,12 @@ struct Properties {
 class Body {
 public:
   Vec2d center;
-  Vec2d oldCenter;
+  Vec2d velocity;          // per-step linear displacement (center_next - center)
 
   // Internal orientation is ALWAYS in radians. Degree values exist only as
   // a convenience at the rendering / user-facing boundary.
   float orientationRad;
-  float oldOrientationRad;
+  float angularVelocity;   // per-step angular displacement (rad/step)
 
   // Shapes owned by this body, in body-local space. Public so World can
   // iterate them for shape-pair collision dispatch.
@@ -47,10 +51,29 @@ protected:
   bool m_isStatic;
   bool m_isCollidable;
 
+  // Force / torque accumulators. applyForce / applyTorque add to these over a
+  // step; update() integrates them once and clears them. Accumulation is what
+  // lets several forces (gravity already folded in separately, plus contact
+  // and joint reactions applied as forces) compose correctly instead of each
+  // caller clobbering the previous one's velocity change.
+  Vec2d m_forceAccum;
+  float m_torqueAccum;
+
 public:
   Body();
   virtual ~Body() = default;
 
+  // Integrate accumulated forces + gravity into velocity (no position change).
+  // Called once at the start of the step, before the constraint solver runs.
+  void integrateForces(float deltaTime, Vec2d gravity);
+
+  // Integrate velocity into position. Called once at the end of the step,
+  // after the constraint solver has resolved contacts and joints, so that
+  // constraint impulses are baked into the new position.
+  void integrateVelocities();
+
+  // Combo of integrateForces + integrateVelocities for callers that don't
+  // need a solver pass in between (e.g. kinematic preview).
   void update(float deltaTime, Vec2d gravity);
 
   // Add a shape (by value; moved into internal storage). Call finalize()
@@ -63,12 +86,12 @@ public:
   // is adjusted to keep the world-space appearance unchanged.
   void finalize();
 
-  // Linear velocity (Verlet: pixels per step).
+  // Linear velocity (per-step units: center_next - center_now).
   Vec2d getVelocity() const;
   void setVelocity(Vec2d velocity);
 
-  // Angular velocity (Verlet: units per step). The unit is encoded in the
-  // method name - pick the variant that matches the caller's world.
+  // Angular velocity in radians per step. The unit is encoded in the method
+  // name - pick the variant that matches the caller's world.
   float getAngularVelocityRad() const;
   float getAngularVelocityDeg() const;
   void setAngularVelocityRad(float angularVelocityRad);
@@ -82,8 +105,9 @@ public:
     setAngularVelocityDeg(angularVelocityDeg);
   }
 
-  // Read / write orientation with explicit units. The setters also shift
-  // oldOrientationRad so angular velocity is preserved across the change.
+  // Read / write orientation with explicit units. The angular setters zero the
+  // per-step angular velocity (consistent with the old Verlet behaviour where
+  // setting the orientation also overwrote oldOrientationRad).
   float getOrientationRad() const { return orientationRad; }
   float getOrientationDeg() const;
   void setOrientationRad(float orientationRad);

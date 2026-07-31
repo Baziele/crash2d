@@ -3,6 +3,11 @@
 #include "../../include/bodies/body.h"
 #include "../../include/utils/vec2d.h"
 
+// Per-step Baumgarte bias factor for joints. Same damping philosophy as
+// kArbiterBiasFactor for contacts: a small factor (0.2) lets position drift
+// bleed off gradually across iterations instead of snapping and overshooting.
+inline constexpr float kJointBiasFactor = 0.2f;
+
 class Constraint {
 public:
   Body *bodyA;
@@ -15,8 +20,13 @@ public:
              bool shouldRender = false);
   virtual ~Constraint() = default;
 
-  virtual void solvePosition(float timeStep) = 0;
-  virtual void solveVelocity(float timeStep);
+  // One-time per-step setup: compute effective mass, Baumgarte bias, and
+  // apply the warm-start (accumulated impulse from the previous step).
+  virtual void preStep(float dt);
+  // One Gauss-Seidel iteration of the velocity constraint. Called the same
+  // number of times as the contact solver, in the same loop, so joints and
+  // contacts equilibrate together instead of in competing phases.
+  virtual void applyImpulse();
 
   Vec2d getAnchorA() const;
   Vec2d getAnchorB() const;
@@ -29,14 +39,10 @@ protected:
   static Vec2d worldToLocal(const Body &body, const Vec2d &worldPoint);
   static Vec2d localToWorld(const Body &body, const Vec2d &localPoint);
   static float clampStiffness(float stiffness);
-
-  void solveDistance(float targetDistance, float stiffness,
-                     bool enforceOnlyMaxDistance);
-  void dampVelocityAlong(const Vec2d &axis, float strength);
-  void applyAngularCorrection(float correction, float inverseWeightA,
-                              float inverseWeightB);
 };
 
+// |C| = |anchorB - anchorA| = distance, two-sided. Stiffness in [0,1] maps to
+// the Baumgarte bias factor: 1.0 = rigid-ish, <1 = soft.
 class DistanceConstraint : public Constraint {
 public:
   float distance;
@@ -47,10 +53,19 @@ public:
                      float stiffness = 1.0f, bool collideConnected = true,
                      bool shouldRender = false);
 
-  void solvePosition(float timeStep) override;
-  void solveVelocity(float timeStep) override;
+  void preStep(float dt) override;
+  void applyImpulse() override;
+
+private:
+  // Warm-started accumulated 1D impulse along the axis.
+  float P = 0.0f;
+  Vec2d axis;        // unit, from A to B
+  float effectiveMass = 0.0f;
+  float bias = 0.0f;  // Baumgarte position-error bias (per-step units)
 };
 
+// One-sided distance: only acts when |anchorB - anchorA| > maxDistance.
+// Accumulated impulse is clamped to one sign so the rope only ever pulls.
 class RopeConstraint : public Constraint {
 public:
   float maxDistance;
@@ -59,8 +74,15 @@ public:
                  const Vec2d &globalAnchorB, float maxDistance,
                  bool collideConnected = true, bool shouldRender = false);
 
-  void solvePosition(float timeStep) override;
-  void solveVelocity(float timeStep) override;
+  void preStep(float dt) override;
+  void applyImpulse() override;
+
+private:
+  float P = 0.0f;
+  Vec2d axis;
+  float effectiveMass = 0.0f;
+  float bias = 0.0f;
+  bool active = false;
 };
 
 class RevoluteConstraint : public Constraint {
@@ -79,12 +101,28 @@ public:
   void setAngleLimitsDeg(float lowerAngleLimitDeg, float upperAngleLimitDeg);
   void clearAngleLimits();
 
-  void solvePosition(float timeStep) override;
-  void solveVelocity(float timeStep) override;
+  void preStep(float dt) override;
+  void applyImpulse() override;
 
 private:
   float referenceAngleRad;
-  void solvePointToPointPosition();
-  void solvePointToPointVelocity();
-  void solveAngleLimits();
+
+  // Point-to-point (2D) state.
+  Vec2d P{0, 0};
+  Vec2d rA, rB;
+  float k11 = 0, k12 = 0, k22 = 0, invDet = 0;
+  Vec2d bias{0, 0};
+
+  // Angle-limit (1D) state, two separate accumulators so each limit can
+  // accumulate only its allowed-sign impulses independently.
+  float angleEffectiveMass = 0;
+  float PlimitLower = 0;
+  float PlimitUpper = 0;
+  float biasLimitLower = 0;
+  float biasLimitUpper = 0;
+
+  void preStepPointToPoint();
+  void applyImpulsePointToPoint();
+  void preStepAngleLimits();
+  void applyImpulseAngleLimits();
 };

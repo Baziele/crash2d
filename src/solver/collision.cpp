@@ -102,8 +102,8 @@ Manifold generateManifold(const MTV &mtv,
     lastContacts = clipSegmentToLine(clip2[0], clip2[1], ref1, refNormal);
   }
 
-  // Small slop so numerically-borderline contacts aren't discarded.
-  constexpr float kContactSlop = 0.02f;
+  // Small slop so numerically-borderline contacts aren't discarded. Use the
+  // shared kContactSlop so retention matches the position-correction threshold.
   std::vector<Vec2d> finalContacts;
   for (const Vec2d &pt : lastContacts) {
     float distance = (pt - ref1).dot(refNormal);
@@ -111,6 +111,9 @@ Manifold generateManifold(const MTV &mtv,
       finalContacts.push_back(pt);
   }
 
-  return Manifold(refNormal, finalContacts, mtv.referenceBody, mtv.incidentBody,
-                  mtv.overlap, ref1, ref2, inc1, inc2);
+  Manifold m(refNormal, finalContacts, mtv.referenceBody, mtv.incidentBody,
+             mtv.overlap, ref1, ref2, inc1, inc2);
+  m.refFaceIndex = refFaceIndex;
+  m.incFaceIndex = incFaceIndex;
+  return m;
 }

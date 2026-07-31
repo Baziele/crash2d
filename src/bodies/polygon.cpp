@@ -6,9 +6,9 @@
 
 Polygon::Polygon() {
   center = Vec2d(0, 0);
-  oldCenter = Vec2d(0, 0);
+  velocity = Vec2d(0, 0);
   orientationRad = 0;
-  oldOrientationRad = 0;
+  angularVelocity = 0;
   Properties defaultProperties;
   m_mass = defaultProperties.mass;
   m_friction = defaultProperties.friction;
@@ -21,9 +21,9 @@ Polygon::Polygon() {
 Polygon::Polygon(Vec2d center, int numVertices, float radius,
                  const Properties &bodyProperties) {
   this->center = center;
-  oldCenter = center;
+  velocity = Vec2d(0, 0);
   orientationRad = 0;
-  oldOrientationRad = 0;
+  angularVelocity = 0;
   m_mass = bodyProperties.mass;
   m_friction = bodyProperties.friction;
   m_restitution = bodyProperties.restitution;
@@ -45,9 +45,9 @@ Polygon::Polygon(Vec2d center, std::vector<Vec2d> vertices,
                  const Properties &bodyProperties)
     : vertices(vertices) {
   this->center = center;
-  oldCenter = center;
+  velocity = Vec2d(0, 0);
   orientationRad = 0;
-  oldOrientationRad = 0;
+  angularVelocity = 0;
   m_mass = bodyProperties.mass;
   m_friction = bodyProperties.friction;
   m_restitution = bodyProperties.restitution;

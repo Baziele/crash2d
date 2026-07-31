@@ -29,3 +29,6 @@ log.txt
 *.swo
 *~
 todos.md
+
+# External reference clone (github.com/erincatto/box2d-lite); not part of crash2d
+/box2d-lite/

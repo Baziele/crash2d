@@ -10,24 +10,48 @@ constexpr float kRadToDeg = 180.0f / static_cast<float>(M_PI);
 }
 
 Body::Body()
-    : center(0, 0), oldCenter(0, 0), orientationRad(0), oldOrientationRad(0),
+    : center(0, 0), velocity(0, 0), orientationRad(0), angularVelocity(0),
       m_mass(1.0f), m_inertia(0.0f), m_friction(0.5f), m_restitution(0.0f),
-      m_drag(0.01f), m_isStatic(false), m_isCollidable(true) {}
+      m_drag(0.01f), m_isStatic(false), m_isCollidable(true),
+      m_forceAccum(0, 0), m_torqueAccum(0.0f) {}
 
-void Body::update(float deltaTime, Vec2d gravity)
+void Body::integrateForces(float deltaTime, Vec2d gravity)
+{
+    if (m_isStatic)
+    {
+        m_forceAccum = Vec2d(0, 0);
+        m_torqueAccum = 0.0f;
+        return;
+    }
+
+    // Per-step semi-implicit Euler: v_{n+1} = v_n + a * dt^2. The dt^2 (not dt)
+    // keeps velocity in per-step displacement units, matching the previous
+    // Position-Verlet convention so external callers and the mouse joint keep
+    // using per-step magnitudes unchanged.
+    Vec2d acceleration = gravity;
+    if (m_mass > 0.0f)
+        acceleration = acceleration + m_forceAccum * (1.0f / m_mass);
+    velocity = velocity + acceleration * (deltaTime * deltaTime);
+
+    if (m_inertia > 0.0f)
+        angularVelocity += (m_torqueAccum / m_inertia) * (deltaTime * deltaTime);
+
+    m_forceAccum = Vec2d(0, 0);
+    m_torqueAccum = 0.0f;
+}
+
+void Body::integrateVelocities()
 {
     if (m_isStatic)
         return;
-
-    // Position Verlet: x_{n+1} = x_n + (x_n - x_{n-1}) + a * dt^2.
-    Vec2d velocity = center - oldCenter;
-    oldCenter = center;
-    center = center + velocity + gravity * (deltaTime * deltaTime);
-
-    // Angular Verlet (torque-free integrator; torques are applied as impulses).
-    float angularVelocity = orientationRad - oldOrientationRad;
-    oldOrientationRad = orientationRad;
+    center = center + velocity;
     orientationRad = orientationRad + angularVelocity;
+}
+
+void Body::update(float deltaTime, Vec2d gravity)
+{
+    integrateForces(deltaTime, gravity);
+    integrateVelocities();
 }
 
 bool Body::containsPoint(const Vec2d &point) const
@@ -81,8 +105,8 @@ void Body::finalize()
                     v = v - centroid;
         }
         // Keep world-space appearance: move body.center to the old COM.
+        // Velocity (per-step) is unaffected by a one-off position shift.
         center = center + centroid;
-        oldCenter = oldCenter + centroid;
     }
 
     // Inertia about the COM (= body origin after re-centering).
@@ -93,19 +117,19 @@ void Body::finalize()
 
 Vec2d Body::getVelocity() const
 {
-    return center - oldCenter;
+    return velocity;
 }
 
 void Body::setVelocity(Vec2d velocity)
 {
     if (m_isStatic)
         return;
-    oldCenter = center - velocity;
+    this->velocity = velocity;
 }
 
 float Body::getAngularVelocityRad() const
 {
-    return orientationRad - oldOrientationRad;
+    return angularVelocity;
 }
 
 float Body::getAngularVelocityDeg() const
@@ -117,7 +141,7 @@ void Body::setAngularVelocityRad(float angularVelocityRad)
 {
     if (m_isStatic)
         return;
-    oldOrientationRad = orientationRad - angularVelocityRad;
+    angularVelocity = angularVelocityRad;
 }
 
 void Body::setAngularVelocityDeg(float angularVelocityDeg)
@@ -133,7 +157,7 @@ float Body::getOrientationDeg() const
 void Body::setOrientationRad(float orientationRad)
 {
     this->orientationRad = orientationRad;
-    this->oldOrientationRad = orientationRad;
+    this->angularVelocity = 0.0f;
 }
 
 void Body::setOrientationDeg(float orientationDeg)
@@ -146,8 +170,8 @@ void Body::applyForce(Vec2d force)
     if (m_isStatic || m_mass <= 0.0f)
         return;
 
-    Vec2d acceleration = force * (1.0f / m_mass);
-    setVelocity(getVelocity() + acceleration);
+    // Accumulate; update() integrates the total once per step.
+    m_forceAccum = m_forceAccum + force;
 }
 
 void Body::applyForce(Vec2d force, Vec2d point)
@@ -158,7 +182,7 @@ void Body::applyForce(Vec2d force, Vec2d point)
     applyForce(force);
     Vec2d leverArm = point - center;
     float torque = leverArm.x * force.y - leverArm.y * force.x;
-    applyTorque(torque);
+    m_torqueAccum += torque;
 }
 
 void Body::applyTorque(float torque)
@@ -166,12 +190,12 @@ void Body::applyTorque(float torque)
     if (m_isStatic)
         return;
 
-    float momentOfInertia = getMomentOfInertia();
-    if (momentOfInertia <= 0.0f)
+    // Accumulate; update() integrates the total once per step. Torque on a
+    // body with (near) infinite inertia has no effect.
+    if (m_inertia <= 0.0f)
         return;
 
-    float angularAcceleration = torque / momentOfInertia;
-    setAngularVelocityRad(getAngularVelocityRad() + angularAcceleration);
+    m_torqueAccum += torque;
 }
 
 void Body::setMass(float mass)
@@ -191,9 +215,10 @@ void Body::setProperties(const Properties &properties)
 
 void Body::rotateRad(float angleRad)
 {
-    float angularVelocity = getAngularVelocityRad();
-    setOrientationRad(orientationRad + angleRad);
-    setAngularVelocityRad(angularVelocity);
+    // Pure rotation: keep current angular velocity, advance orientation. The
+    // old Position-Verlet form zeroed and restored angular velocity; with an
+    // explicit field we just add and leave velocity untouched.
+    orientationRad += angleRad;
 }
 
 void Body::rotateDeg(float angleDeg)

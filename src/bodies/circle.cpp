@@ -6,9 +6,9 @@ Circle::Circle() : Circle(Vec2d(0, 0), 1, Properties{}) {}
 Circle::Circle(Vec2d center, float radius, const Properties &bodyProperties)
     : radius(radius) {
   this->center = center;
-  oldCenter = center;
+  velocity = Vec2d(0, 0);
   orientationRad = 0;
-  oldOrientationRad = 0;
+  angularVelocity = 0;
   m_mass = bodyProperties.mass;
   m_friction = bodyProperties.friction;
   m_restitution = bodyProperties.restitution;
